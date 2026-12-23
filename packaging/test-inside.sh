@@ -3,7 +3,7 @@
 set -euo pipefail
 fail() { echo "FAILED: $*" >&2; journalctl -u atomiser -n 30 --no-pager >&2 || true; exit 1; }
 step() { echo "== $*"; }
-is() { [ "$2" = "$3" ] || fail "$1: got '$2', want '$3'"; }
+is() { [[ "$2" = "$3" ]] || fail "$1: got '$2', want '$3'"; }
 
 for _ in $(seq 60); do
 	case "$(systemctl is-system-running 2>/dev/null || true)" in running | degraded) break ;; esac
@@ -41,7 +41,7 @@ is "worker unit" "$(systemctl is-enabled atomiser-worker || true)" "disabled"
 is "service user and group" "$(stat -c %U:%G "/proc/$(pid)")" "atomiser:atomiser"
 is "home and shell" "$(getent passwd atomiser | cut -d: -f6,7)" "/opt/atomiser:/usr/sbin/nologin"
 is "primary group" "$(id -gn atomiser)" "atomiser"
-[ "$(id -u atomiser)" -lt 1000 ] || fail "not a system user"
+[[ "$(id -u atomiser)" -lt 1000 ]] || fail "not a system user"
 is "permissions" "$(stat -c '%n %U:%G %a' /etc/atomiser/atomiser.env /opt/atomiser/{bin/atomiser,data,uploads})" \
 "/etc/atomiser/atomiser.env root:root 600
 /opt/atomiser/bin/atomiser root:root 755
@@ -60,10 +60,10 @@ version() { dpkg-query -W -f '${Version}' atomiser 2>/dev/null || rpm -q atomise
 was="$(version)"
 install /new/*
 answers
-[ "$(version)" != "$was" ] || fail "still at $was"
-[ "$(pid)" != "$before" ] || fail "the old version is still running"
-echo "$was -> $(version), binary changed: $([ "$binary" = "$(sha256sum </opt/atomiser/bin/atomiser)" ] && echo no || echo yes)"
-[ "$(tail -n 1 /etc/atomiser/atomiser.env)" = "# mine" ] || fail "the settings were replaced"
+[[ "$(version)" != "$was" ]] || fail "still at $was"
+[[ "$(pid)" != "$before" ]] || fail "the old version is still running"
+echo "$was -> $(version), binary changed: $([[ "$binary" = "$(sha256sum </opt/atomiser/bin/atomiser)" ]] && echo no || echo yes)"
+[[ "$(tail -n 1 /etc/atomiser/atomiser.env)" = "# mine" ]] || fail "the settings were replaced"
 grep -q "already exists" <<<"$(bootstrap)" || fail "the database was replaced"
 
 step "upgrade of a disabled service"
@@ -76,8 +76,8 @@ answers
 step "remove"
 remove
 is "service" "$(systemctl is-active atomiser || true)" "inactive"
-[ ! -e /opt/atomiser/bin ] || fail "the program is still there"
-[ -s /opt/atomiser/data/atomiser.db ] && [ -e /opt/atomiser/uploads/keep ] || fail "data was deleted"
+[[ ! -e /opt/atomiser/bin ]] || fail "the program is still there"
+[[ -s /opt/atomiser/data/atomiser.db ]] && [[ -e /opt/atomiser/uploads/keep ]] || fail "data was deleted"
 getent passwd atomiser >/dev/null || fail "the owner of the data was deleted"
 
 step "install again"
@@ -89,7 +89,7 @@ grep -q "already exists" <<<"$(bootstrap)" || fail "the old database is not used
 if command -v apt-get >/dev/null; then
 	step "purge"
 	apt-get purge -yq atomiser >/dev/null 2>&1
-	[ ! -e /etc/atomiser/atomiser.env ] || fail "the settings are still there"
-	[ -s /opt/atomiser/data/atomiser.db ] || fail "data was deleted"
+	[[ ! -e /etc/atomiser/atomiser.env ]] || fail "the settings are still there"
+	[[ -s /opt/atomiser/data/atomiser.db ]] || fail "data was deleted"
 fi
 echo "== all passed"

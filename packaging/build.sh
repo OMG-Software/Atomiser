@@ -34,7 +34,9 @@ sed -i '1i # Settings of the Atomiser service. Apply changes with: systemctl res
 out="${OUT:-dist/packages}"
 rm -rf "$out"
 mkdir -p "$out"
-package() { RELEASE="$2" go run "$NFPM" package -f packaging/nfpm.yaml -p "$1" -t "$out/$3"; }
+# nfpm may need a newer Go than Atomiser does. "auto" lets go download it, which
+# setup-go turns off in CI.
+package() { GOTOOLCHAIN=auto RELEASE="$2" go run "$NFPM" package -f packaging/nfpm.yaml -p "$1" -t "$out/$3"; }
 package deb 1~ubuntu atomiser-ubuntu-amd64.deb
 package deb 1~debian atomiser-debian-amd64.deb
 package rpm 1.fedora atomiser-fedora-x86_64.rpm

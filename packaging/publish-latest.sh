@@ -8,7 +8,7 @@ repo="$GITHUB_REPOSITORY" commit="$GITHUB_SHA"
 
 # Two merges close together may finish in the wrong order.
 if tag="$(gh api "repos/$repo/git/ref/tags/latest" --jq .object.sha 2>/dev/null)"; then
-	if [ "$(gh api "repos/$repo/compare/$tag...$commit" --jq .status)" = behind ]; then
+	if [[ "$(gh api "repos/$repo/compare/$tag...$commit" --jq .status)" = behind ]]; then
 		echo "latest is already at $tag, which is newer than $commit"
 		exit 0
 	fi
