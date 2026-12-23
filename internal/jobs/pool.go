@@ -29,6 +29,9 @@ type Task struct {
 	// LastAttempt means that a failure is final, so that a partial result is
 	// better than none.
 	LastAttempt bool
+	// Repair means that the video is being watched and only its pending
+	// renditions are to be made. Everything else has to stay as it is.
+	Repair bool
 	// Commit runs fn in a transaction if this worker still owns the job, and fails
 	// otherwise. A worker that was suspended can outlive its lease, so everything
 	// the next owner relies on has to be changed inside fn: rows and files alike.
@@ -42,7 +45,8 @@ type Hooks struct {
 	Transcode func(context.Context, Task) error
 	// PurgeOriginal deletes the upload of a ready video if it is not needed.
 	PurgeOriginal func(ctx context.Context, videoID int64)
-	// Ready runs after a video became ready; its failure never affects the job.
+	// Ready runs after a video became ready, but not after a repair. Its failure
+	// never affects the job.
 	Ready func(ctx context.Context, videoID int64) (int, error)
 }
 
@@ -66,6 +70,7 @@ type job struct {
 	id, videoID int64
 	attempts    int
 	worker      string
+	repair      bool // see Task.Repair; known once the job runs
 }
 
 // Run recovers stranded jobs and works the queue until ctx is cancelled.
@@ -137,15 +142,18 @@ func (p *Pool) run(ctx context.Context, j job) error {
 
 	var uuid, status string
 	var rawPath sql.NullString
-	err := p.db.QueryRowContext(settleCtx, "SELECT uuid, status, raw_path FROM videos WHERE id = ?", j.videoID).
-		Scan(&uuid, &status, &rawPath)
+	err := p.db.QueryRowContext(settleCtx, `
+		SELECT uuid, status, raw_path, status = 'ready' AND EXISTS (
+			SELECT 1 FROM video_renditions r WHERE r.video_id = v.id AND r.status = 'pending')
+		FROM videos v WHERE id = ?`, j.videoID).
+		Scan(&uuid, &status, &rawPath, &j.repair)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // the video was deleted, and its jobs with it
 	}
 	if err != nil {
 		return err
 	}
-	if status == "ready" {
+	if status == "ready" && !j.repair {
 		// A previous owner died between finishing the video and the job. The
 		// original may be gone by now, so running it again would fail.
 		p.hooks.PurgeOriginal(settleCtx, j.videoID)
@@ -168,6 +176,7 @@ func (p *Pool) run(ctx context.Context, j job) error {
 	err = p.safeTranscode(jobCtx, Task{
 		VideoID: j.videoID, RawPath: rawPath.String, UUID: uuid,
 		LastAttempt: j.attempts >= p.cfg.TranscodeMaxAttempts,
+		Repair:      j.repair,
 		Commit:      func(ctx context.Context, fn func(*sql.Tx) error) error { return p.commit(ctx, j, fn) },
 	})
 	cancel(nil)
@@ -258,7 +267,7 @@ func (p *Pool) renew(ctx context.Context, j job, timeout time.Duration) (owned b
 func (p *Pool) succeed(ctx context.Context, j job) error {
 	owned, err := p.settle(ctx, j, "ready",
 		"status = 'done', finished_at = ?, last_error = NULL", db.Now())
-	if err != nil || !owned {
+	if err != nil || !owned || j.repair {
 		return err
 	}
 	if _, err := p.hooks.Ready(ctx, j.videoID); err != nil {
@@ -291,6 +300,9 @@ func (p *Pool) release(ctx context.Context, j job) error {
 // settle ends this worker's ownership of a job and updates the video to match.
 // It changes nothing and reports false if the job is no longer ours, so a
 // worker that lost its lease cannot overwrite the new owner's state.
+//
+// A repair never changes the video, which stays ready whatever happens. If it
+// fails for good, the missing qualities are marked as failed again.
 func (p *Pool) settle(ctx context.Context, j job, videoStatus, set string, args ...any) (owned bool, err error) {
 	err = db.InTx(ctx, p.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "UPDATE transcode_jobs SET lease_expires_at = NULL, "+set+
@@ -303,6 +315,14 @@ func (p *Pool) settle(ctx context.Context, j job, videoStatus, set string, args 
 			return err
 		}
 		owned = true
+		if j.repair {
+			if videoStatus != "failed" {
+				return nil
+			}
+			_, err := tx.ExecContext(ctx,
+				"UPDATE video_renditions SET status = 'failed', size_bytes = 0 WHERE video_id = ? AND status = 'pending'", j.videoID)
+			return err
+		}
 		return setVideoStatus(ctx, tx, j.videoID, videoStatus)
 	})
 	if err == nil && !owned {

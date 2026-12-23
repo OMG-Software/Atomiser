@@ -392,23 +392,30 @@ func TestRetry(t *testing.T) {
 	}
 }
 
-// Retrying takes a playable video offline, so that has to be confirmed first.
-func TestRetryOfAPlayableVideoAsksFirst(t *testing.T) {
+func TestRetryKeepsAPlayableVideoOnline(t *testing.T) {
 	t.Parallel()
 	h := testutil.New(t)
 	admin := h.CreateUser("admin@example.com", roles.Admin)
 	c := h.LoginAs(admin)
-	broken, _ := addVideo(h, admin, "Broken", "failed")
-	incomplete, _ := addVideo(h, admin, "Incomplete", "ready")
-	h.Exec("INSERT INTO video_renditions (video_id, label, file_path, status) SELECT id, '480p', '', 'failed' FROM videos WHERE uuid = ?", incomplete)
+	uuid, _ := addVideo(h, admin, "Clip", "ready")
+	path := "/admin/videos/" + uuid + "/retry"
+	if text := c.Post(path, nil).Want(t, http.StatusBadRequest).Text; !strings.Contains(text, "nothing to retry") {
+		t.Error("a complete video is not explained")
+	}
+	h.Exec("INSERT INTO video_renditions (video_id, label, file_path, status) SELECT id, '480p', '', 'failed' FROM videos")
 
-	page := c.Get("/admin/videos").Want(t, http.StatusOK).Text
-	for uuid, asks := range map[string]bool{broken: false, incomplete: true} {
-		_, form, found := strings.Cut(page, `action="/admin/videos/`+uuid+`/retry"`)
-		tag, _, _ := strings.Cut(form, ">")
-		if !found || strings.Contains(tag, "data-confirm=") != asks {
-			t.Errorf("incomplete = %v: retry form found = %v, with attributes %q", asks, found, tag)
-		}
+	list := func() string { t.Helper(); return c.Get("/admin/videos").Want(t, http.StatusOK).Text }
+	if page := list(); !strings.Contains(page, ">incomplete<") || strings.Contains(page, ">retrying<") || !strings.Contains(page, path) {
+		t.Error("the missing quality is not offered for a retry")
+	}
+	if to := c.Post(path, nil).Want(t, http.StatusSeeOther).Header.Get("Location"); to != "/admin/videos" {
+		t.Errorf("sent to %s, where the video is not listed", to)
+	}
+	if h.Text("SELECT status FROM videos") != "ready" {
+		t.Error("the video went offline")
+	}
+	if page := list(); strings.Contains(page, ">incomplete<") || !strings.Contains(page, ">retrying<") || strings.Contains(page, path) {
+		t.Error("the list does not show that the retry is under way")
 	}
 }
 

@@ -605,7 +605,7 @@ Skip this if your Python version already had the transcode queue and email notif
 
 Three things change *behaviour* compared with those early versions.
 
-**Originals are deleted.** `KEEP_RAW_UPLOADS` defaults to `false`. Originals of finished videos already on disk are left alone, but every *future* transcode deletes its original once all of its renditions have succeeded. If one fails for good, the video is published without it, the original stays, and the admin video list marks it "incomplete" and offers a retry. Set it to `true` to keep them. Once an original is purged the admin "retry" button cannot reprocess that video.
+**Originals are deleted.** `KEEP_RAW_UPLOADS` defaults to `false`. Originals of finished videos already on disk are left alone, but every *future* transcode deletes its original once all of its renditions have succeeded. If one fails for good, the video is published without it, the original stays, and the admin video list marks it "incomplete" and offers a retry, which makes only the missing qualities while the video stays available. Set it to `true` to keep them. Once an original is purged the admin "retry" button cannot reprocess that video.
 
 **A backlog may announce itself.** Early versions lost a transcode whenever the service restarted, so there are usually several videos stranded in `uploading`. The new version finds and transcodes them, which is the point, but a finished transcode also **emails every member**, announcing weeks-old uploads. If SMTP is configured, set `NOTIFY_NEW_VIDEOS=false` before the first start, let the admin dashboard show the queue draining, then mark everything as already announced:
 

@@ -140,13 +140,48 @@ func TestPermanentFailureOfOneQualityKeepsTheOriginal(t *testing.T) {
 	if page := admin.Get("/admin/videos").Want(t, 200).Text; !strings.Contains(page, "incomplete") || !strings.Contains(page, retry) {
 		t.Error("the video list does not offer a retry")
 	}
+	watched := filepath.Join(v.dir, "360p.mp4")
+	before, err := os.Stat(watched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It can be watched all the time, also when the retry fails.
+	stillWatched := func(when string) {
+		t.Helper()
+		c.Get("/stream/"+v.uuid+"/360p.mp4").Want(t, 200)
+		c.Get("/thumb/"+v.uuid).Want(t, 200)
+		if page := c.Get("/videos/"+v.uuid).Want(t, 200).Text; !strings.Contains(page, "/360p.mp4") {
+			t.Errorf("%s: the player does not offer 360p", when)
+		}
+		if now, err := os.Stat(watched); err != nil || !os.SameFile(before, now) || !now.ModTime().Equal(before.ModTime()) {
+			t.Errorf("%s: 360p.mp4 was replaced: %v", when, err)
+		}
+	}
+	admin.Post(retry, nil).Want(t, 303)
+	stillWatched("queued")
+	writeFile(t, filepath.Join(v.dir, ".tmp-crashed", "480p.mp4"), "half")
+	work(h, "failed")
+	stillWatched("failed")
+	if got := renditionRows(h); got != "480p:480:failed 360p:360:ready" || !exists(raw) {
+		t.Errorf("after a failed retry: %s, original exists: %v", got, exists(raw))
+	}
+	if left := files(h); len(left) != 3 {
+		t.Errorf("files after a failed retry: %v", left)
+	}
+
 	if err := os.Remove(fail); err != nil {
 		t.Fatal(err)
 	}
+	h.Exec("UPDATE video_renditions SET height = NULL") // as the Python version left it
 	admin.Post(retry, nil).Want(t, 303)
 	work(h, "done")
-	if got := renditionRows(h); got != "480p:480:ready 360p:360:ready" || exists(raw) {
+	stillWatched("done")
+	if got := h.Text("SELECT group_concat(label || ':' || status, ' ') FROM video_renditions"); got != "480p:ready 360p:ready" || exists(raw) {
 		t.Errorf("after a retry: %s, original exists: %v", got, exists(raw))
+	}
+	c.Get("/stream/"+v.uuid+"/480p.mp4").Want(t, 200)
+	if left := files(h); len(left) != 3 { // both qualities and the thumbnail
+		t.Errorf("files after a retry: %v", left)
 	}
 	if page := admin.Get("/admin/videos").Text; strings.Contains(page, "incomplete") || strings.Contains(page, retry) {
 		t.Error("the finished video is still listed as incomplete")

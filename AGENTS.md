@@ -147,7 +147,8 @@ Register a route with `env.User(h)` to require a login, or `env.Role(roles.Admin
 - `email_queue` uses the same scheme: `claim`, `keepLease`, `record` and `housekeeping` in `internal/notify/worker.go`.
 - **The lease protects the job row, not the files.** A suspended worker can wake up after its lease has gone, so everything a transcode changes, rows and files, goes through `Task.Commit`, which checks ownership in the same transaction. Output is written to a temporary directory of the attempt and renamed into place inside `Commit`. Never write to a final path directly.
 - An attempt in which only some renditions succeed counts as failed until the last one, because the cause is often temporary, such as a full disk. The last one publishes what there is.
-- Failures retry up to `TRANSCODE_MAX_ATTEMPTS`, then mark the video `failed`. Work cut short by a shutdown goes back to the queue without counting as an attempt.
+- Failures retry up to `TRANSCODE_MAX_ATTEMPTS`, then mark the video `failed`. (A repair marks only its renditions, see below.) Work cut short by a shutdown goes back to the queue without counting as an attempt.
+- **Retrying a video that can be played is a repair, and must never take it offline.** `jobs.Retry` turns its failed renditions into `pending` ones and leaves the video `ready`; that combination is how `Pool.run` recognises a repair (`Task.Repair`). It makes only those renditions, does not touch the other files, and leaves the video `ready` however it ends. Members are not notified again. Any other retry starts from nothing.
 - Outcomes are recorded with `context.WithoutCancel`, so that a shutdown cannot lose them. On SIGTERM `serve` drains HTTP requests first and stops the workers after that.
 - Video status flows `uploading` → `processing` → `ready`/`failed`. The player polls `/videos/<uuid>/status` while it is not ready.
 

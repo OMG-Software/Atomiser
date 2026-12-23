@@ -44,7 +44,8 @@
             <td>
               {{if eq .Status "ready"}}
                 <span class="badge badge-success">ready</span>
-                {{if .Incomplete}}<span class="badge" title="Some qualities could not be made. The original was kept, so you can retry.">incomplete</span>{{end}}
+                {{if .Retrying}}<span class="badge badge-info" title="The missing qualities are being made. The video stays available meanwhile.">retrying</span>
+                {{else if .Incomplete}}<span class="badge" title="Some qualities could not be made. The original was kept, so you can retry.">incomplete</span>{{end}}
               {{else if eq .Status "failed"}}
                 <span class="badge badge-danger" title="{{.JobError}}">failed</span>
               {{else}}
@@ -54,9 +55,8 @@
             <td>{{fileSize .Bytes}}</td>
             <td title="{{.CreatedAt.Format "2006-01-02 15:04:05"}} UTC">{{timeago .CreatedAt}}</td>
             <td>
-              {{if or (eq .Status "failed") .Incomplete}}
-                <form method="POST" action="/admin/videos/{{.UUID}}/retry" style="display:inline;"
-                      {{if .Incomplete}}data-confirm="Process this video again from the original? Nobody can watch it until that has finished, and if every quality fails it stays unavailable until a later retry succeeds."{{end}}>
+              {{if or (eq .Status "failed") (and .Incomplete (not .Retrying))}}
+                <form method="POST" action="/admin/videos/{{.UUID}}/retry" style="display:inline;">
                   <input type="hidden" name="csrf" value="{{$.CSRF}}">
                   <button type="submit" class="btn btn-secondary btn-small">Retry</button>
                 </form>

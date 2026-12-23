@@ -225,6 +225,143 @@ func TestRetry(t *testing.T) {
 	}
 }
 
+// incomplete adds a video that is being watched without its 720p quality.
+func (f *fixture) incomplete() int64 {
+	f.t.Helper()
+	id := f.video("ready")
+	f.exec(`INSERT INTO video_renditions (video_id, label, file_path, status) VALUES
+		(?1, '720p', 'a.mp4', 'failed'), (?1, '480p', 'b.mp4', 'ready')`, id)
+	return id
+}
+
+func (f *fixture) renditions() string {
+	f.t.Helper()
+	var s sql.NullString
+	err := f.db.QueryRow("SELECT group_concat(label || ':' || status, ' ') FROM (SELECT * FROM video_renditions ORDER BY id)").Scan(&s)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return s.String
+}
+
+func (f *fixture) retry(id int64) {
+	f.t.Helper()
+	if ok, err := Retry(f.t.Context(), f.db, id); !ok || err != nil {
+		f.t.Fatalf("Retry = %v, %v", ok, err)
+	}
+}
+
+func TestRetryOfAPlayableVideoQueuesOnlyWhatFailed(t *testing.T) {
+	f := setup(t)
+	id := f.incomplete()
+	// One row per attempt, as older releases left them.
+	f.exec(`INSERT INTO video_renditions (video_id, label, file_path, status) VALUES
+		(?1, '480p', 'b.mp4', 'failed'), (?1, '360p', 'c.mp4', 'pending'), (?1, '360p', 'c.mp4', 'ready')`, id)
+	f.retry(id)
+	f.want("queued/ready/0")
+	if got := f.renditions(); got != "720p:pending 480p:ready 480p:failed 360p:ready" {
+		t.Errorf("renditions = %s", got)
+	}
+	if ok, err := Retry(t.Context(), f.db, id); ok || err != nil {
+		t.Errorf("second Retry = %v, %v; want false", ok, err)
+	}
+}
+
+func TestNothingToRetry(t *testing.T) {
+	f := setup(t)
+	id := f.incomplete()
+	f.exec("UPDATE video_renditions SET status = 'ready'")
+	if ok, err := Retry(t.Context(), f.db, id); ok || !errors.Is(err, ErrNothingToRetry) {
+		t.Fatalf("Retry = %v, %v", ok, err)
+	}
+	var n int
+	if err := f.db.QueryRow("SELECT COUNT(*) FROM transcode_jobs").Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d jobs, %v", n, err)
+	}
+}
+
+func TestRepair(t *testing.T) {
+	f := setup(t)
+	f.retry(f.incomplete())
+	p := f.pool(func(ctx context.Context, task Task) error {
+		if !task.Repair {
+			t.Error("not told that this is a repair")
+		}
+		f.want("running/ready/1")
+		return task.Commit(ctx, func(tx *sql.Tx) error {
+			_, err := tx.Exec("UPDATE video_renditions SET status = 'ready'")
+			return err
+		})
+	})
+	f.run(p, f.claim(p, "a"))
+	f.want("done/ready/1")
+	if f.purged.Load() != 1 {
+		t.Error("the original is not needed any more")
+	}
+	if f.notified.Load() != 0 {
+		t.Error("members were told about a video that is not new")
+	}
+}
+
+// Whatever happens to a repair, the video can still be watched, and an admin can
+// try again.
+func TestFailedRepairKeepsTheVideo(t *testing.T) {
+	boom := func(context.Context, Task) error { return errors.New("boom") }
+	for name, tc := range map[string]struct {
+		prepare   string
+		transcode func(context.Context, Task) error
+		states    []string
+	}{
+		"every attempt fails":  {"SELECT 1", boom, []string{"queued/ready/1", "failed/ready/2"}},
+		"original is missing":  {"UPDATE videos SET raw_path = '/nonexistent/raw.mp4'", nil, []string{"failed/ready/1"}},
+		"process keeps dying":  {"UPDATE transcode_jobs SET attempts = 3", nil, []string{"failed/ready/4"}},
+		"transcode has panics": {"SELECT 1", func(context.Context, Task) error { panic("boom") }, []string{"queued/ready/1", "failed/ready/2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			f.cfg.TranscodeMaxAttempts = 2
+			id := f.incomplete()
+			f.retry(id)
+			f.exec(tc.prepare)
+			p := f.pool(tc.transcode)
+			for i, want := range tc.states {
+				f.run(p, f.claim(p, "a"))
+				f.want(want)
+				rows := "720p:pending 480p:ready"
+				if i == len(tc.states)-1 {
+					rows = "720p:failed 480p:ready"
+				}
+				if got := f.renditions(); got != rows {
+					t.Fatalf("after %s: renditions = %s", want, got)
+				}
+			}
+			f.retry(id)
+		})
+	}
+}
+
+func TestInterruptedRepairGoesOn(t *testing.T) {
+	f := setup(t)
+	f.retry(f.incomplete())
+	ctx, stop := context.WithCancel(t.Context())
+	p := f.pool(func(ctx context.Context, _ Task) error { stop(); <-ctx.Done(); return ctx.Err() })
+	if err := p.run(ctx, f.claim(p, "a")); err != nil {
+		t.Fatal(err)
+	}
+	f.want("queued/ready/0")
+
+	// The process dies without a chance to record anything.
+	f.claim(p, "a")
+	f.exec("UPDATE transcode_jobs SET lease_expires_at = '2000-01-01 00:00:00'")
+	if n, err := requeueStranded(t.Context(), f.db); n != 1 || err != nil {
+		t.Fatalf("requeued %d, %v", n, err)
+	}
+	f.want("queued/ready/1")
+	if got := f.renditions(); got != "720p:pending 480p:ready" {
+		t.Errorf("renditions = %s", got)
+	}
+}
+
 func TestSuccessNotifiesAndSurvivesNotificationFailure(t *testing.T) {
 	f := setup(t)
 	f.enqueue(f.video("uploading"))

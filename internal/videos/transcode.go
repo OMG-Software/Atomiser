@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/OMG-Software/Atomiser/internal/db"
@@ -15,6 +16,9 @@ import (
 )
 
 var errVideoGone = errors.New("the video was deleted")
+
+// tmpPrefix starts the name of the directory an attempt works in.
+const tmpPrefix = ".tmp-"
 
 // shutdownGrace covers the time between a service manager signalling every
 // process of the site and this one cancelling its workers, which it does only
@@ -31,9 +35,13 @@ func (s *Service) Transcode(ctx context.Context, t jobs.Task) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, ".tmp-"+security.Token(9))
+	tmp := filepath.Join(dir, tmpPrefix+security.Token(9))
 	defer os.RemoveAll(tmp)
-	if err := s.transcode(ctx, t, dir, tmp); err != nil {
+	work := s.transcode
+	if t.Repair {
+		work = s.repair
+	}
+	if err := work(ctx, t, dir, tmp); err != nil {
 		s.removeIfDeleted(context.WithoutCancel(ctx), t.VideoID, dir)
 		return err
 	}
@@ -88,43 +96,9 @@ func (s *Service) transcode(ctx context.Context, t jobs.Task, dir, tmp string) e
 	if err != nil {
 		return err
 	}
-	var lastErr error
-	failed := 0
-	// One at a time keeps the load predictable.
-	for _, r := range rows {
-		draft := filepath.Join(tmp, filepath.Base(r.path))
-		var size int64
-		err := transcodeTo(ctx, t.RawPath, draft, r.rendition)
-		if err == nil {
-			size, err = finished(draft)
-		}
-		if err == nil {
-			err = t.Commit(ctx, func(tx *sql.Tx) error {
-				if _, err := tx.ExecContext(ctx,
-					"UPDATE video_renditions SET status = 'ready', size_bytes = ? WHERE id = ?", size, r.id); err != nil {
-					return err
-				}
-				return os.Rename(draft, r.path)
-			})
-			if err != nil {
-				return err
-			}
-			continue
-		}
-		if err := interrupted(ctx, err); err != nil {
-			return err
-		}
-		s.env.Log.Warn("rendition failed", "video", t.VideoID, "label", r.label, "error", err)
-		lastErr = err
-		failed++
-		_ = os.Remove(draft) // makes room for the next one; it may not exist
-		err = t.Commit(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, "UPDATE video_renditions SET status = 'failed', size_bytes = 0 WHERE id = ?", r.id)
-			return err
-		})
-		if err != nil {
-			return err
-		}
+	failed, lastErr, err := s.encode(ctx, t, tmp, rows)
+	if err != nil {
+		return err
 	}
 	switch {
 	case failed == len(rows):
@@ -140,6 +114,84 @@ func (s *Service) transcode(ctx context.Context, t jobs.Task, dir, tmp string) e
 		return err
 	}
 	return t.Commit(ctx, func(tx *sql.Tx) error { return markReady(ctx, tx, t.VideoID, info) })
+}
+
+// repair makes the missing qualities of a video that is being watched. Each one
+// becomes available as soon as it is finished.
+func (s *Service) repair(ctx context.Context, t jobs.Task, dir, tmp string) error {
+	var rows []renditionRow
+	err := t.Commit(ctx, func(tx *sql.Tx) error {
+		var err error
+		if rows, err = pendingRenditions(ctx, tx, t.VideoID, dir); err != nil {
+			return err
+		}
+		// Left by an attempt that was cut short. The directory itself has to stay.
+		old, err := filepath.Glob(filepath.Join(dir, tmpPrefix+"*"))
+		if err != nil {
+			return err
+		}
+		for _, path := range old {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+		}
+		return os.MkdirAll(tmp, 0o755)
+	})
+	if err != nil {
+		return err
+	}
+	failed, lastErr, err := s.encode(ctx, t, tmp, rows)
+	if err != nil {
+		return err
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d missing qualities failed: %w", failed, len(rows), lastErr)
+	}
+	return syncPath(dir)
+}
+
+// encode makes renditions one at a time, which keeps the load predictable. It
+// counts those that fail, and returns err only if the work has to stop.
+func (s *Service) encode(ctx context.Context, t jobs.Task, tmp string, rows []renditionRow) (failed int, lastErr, err error) {
+	for _, r := range rows {
+		draft := filepath.Join(tmp, filepath.Base(r.path))
+		var size int64
+		err := transcodeTo(ctx, t.RawPath, draft, r.rendition)
+		if err == nil {
+			size, err = finished(draft)
+		}
+		if err == nil {
+			err = t.Commit(ctx, func(tx *sql.Tx) error {
+				if _, err := tx.ExecContext(ctx,
+					"UPDATE video_renditions SET status = 'ready', size_bytes = ?, file_path = ? WHERE id = ?", size, r.path, r.id); err != nil {
+					return err
+				}
+				return os.Rename(draft, r.path)
+			})
+			if err != nil {
+				return failed, lastErr, err
+			}
+			continue
+		}
+		if err := interrupted(ctx, err); err != nil {
+			return failed, lastErr, err
+		}
+		s.env.Log.Warn("rendition failed", "video", t.VideoID, "label", r.label, "error", err)
+		lastErr = err
+		failed++
+		_ = os.Remove(draft) // makes room for the next one; it may not exist
+		if t.Repair {
+			continue // stays pending for the next attempt; the Pool marks it when it gives up
+		}
+		err = t.Commit(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE video_renditions SET status = 'failed', size_bytes = 0 WHERE id = ?", r.id)
+			return err
+		})
+		if err != nil {
+			return failed, lastErr, err
+		}
+	}
+	return failed, lastErr, nil
 }
 
 // interrupted returns an error if err means the work was stopped rather than
@@ -215,6 +267,35 @@ func startRenditions(ctx context.Context, t jobs.Task, dir string, specs []rendi
 		return nil
 	})
 	return rows, err
+}
+
+// pendingRenditions returns the qualities a repair has to make.
+func pendingRenditions(ctx context.Context, tx *sql.Tx, videoID int64, dir string) ([]renditionRow, error) {
+	res, err := tx.QueryContext(ctx,
+		"SELECT id, label, COALESCE(height, 0) FROM video_renditions WHERE video_id = ? AND status = 'pending' ORDER BY id", videoID)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Close()
+	var rows []renditionRow
+	for res.Next() {
+		var id int64
+		var label string
+		var height int
+		if err := res.Scan(&id, &label, &height); err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(renditions, func(r rendition) bool { return r.label == label })
+		if i < 0 {
+			return nil, fmt.Errorf("the quality %q is no longer made", label)
+		}
+		spec := renditions[i]
+		if height > 0 { // rows of the Python version have none
+			spec.height = height
+		}
+		rows = append(rows, renditionRow{spec, id, filepath.Join(dir, label+".mp4")})
+	}
+	return rows, res.Err()
 }
 
 // serveOriginal publishes the upload itself as the only rendition.

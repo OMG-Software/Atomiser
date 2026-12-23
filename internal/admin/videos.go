@@ -18,12 +18,15 @@ type listedVideo struct {
 	// Incomplete means that some qualities failed, and that the original is still
 	// there to try again.
 	Incomplete bool
+	// Retrying means that missing qualities are being made while the video stays
+	// available.
+	Retrying bool
 }
 
 func (s *Service) listVideos(w http.ResponseWriter, r *http.Request, _ *web.User) error {
 	status := r.URL.Query().Get("status")
 	videos, err := collect(r.Context(), s.env.DB, func(rows *sql.Rows, v *listedVideo) error {
-		return rows.Scan(&v.UUID, &v.Title, &v.Visibility, &v.Status, &v.CreatedAt, &v.Owner, &v.Bytes, &v.JobError, &v.Incomplete)
+		return rows.Scan(&v.UUID, &v.Title, &v.Visibility, &v.Status, &v.CreatedAt, &v.Owner, &v.Bytes, &v.JobError, &v.Incomplete, &v.Retrying)
 	}, `
 		SELECT v.uuid, v.title, v.visibility, v.status, v.created_at, u.email,
 		       (CASE WHEN v.raw_path IS NOT NULL THEN COALESCE(v.raw_size_bytes, 0) ELSE 0 END)
@@ -32,7 +35,9 @@ func (s *Service) listVideos(w http.ResponseWriter, r *http.Request, _ *web.User
 		       v.status = 'ready' AND COALESCE(v.raw_path, '') != '' AND EXISTS (
 		         SELECT 1 FROM video_renditions r WHERE r.video_id = v.id AND r.status = 'failed'
 		           AND NOT EXISTS (SELECT 1 FROM video_renditions ok
-		                           WHERE ok.video_id = v.id AND ok.label = r.label AND ok.status = 'ready'))
+		                           WHERE ok.video_id = v.id AND ok.label = r.label AND ok.status = 'ready')),
+		       v.status = 'ready' AND EXISTS (
+		         SELECT 1 FROM transcode_jobs j WHERE j.video_id = v.id AND j.status IN ('queued', 'running'))
 		FROM videos v JOIN users u ON v.owner_id = u.id
 		WHERE ?1 = '' OR v.status = ?1
 		ORDER BY v.created_at DESC, v.id DESC`, status)
@@ -52,9 +57,10 @@ func (s *Service) retryVideo(w http.ResponseWriter, r *http.Request, user *web.U
 	}
 	uuid := r.PathValue("uuid")
 	var id int64
+	var status string
 	var hasRaw bool
 	err := s.env.DB.QueryRowContext(r.Context(),
-		"SELECT id, COALESCE(raw_path, '') != '' FROM videos WHERE uuid = ?", uuid).Scan(&id, &hasRaw)
+		"SELECT id, status, COALESCE(raw_path, '') != '' FROM videos WHERE uuid = ?", uuid).Scan(&id, &status, &hasRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return web.NotFound("Video not found")
 	}
@@ -65,6 +71,9 @@ func (s *Service) retryVideo(w http.ResponseWriter, r *http.Request, user *web.U
 		return web.BadRequest("The original upload is no longer on disk, so this video cannot be reprocessed.")
 	}
 	queued, err := jobs.Retry(r.Context(), s.env.DB, id)
+	if errors.Is(err, jobs.ErrNothingToRetry) {
+		return web.BadRequest("Every quality of this video is ready, so there is nothing to retry.")
+	}
 	if err != nil {
 		return err
 	}
@@ -72,6 +81,10 @@ func (s *Service) retryVideo(w http.ResponseWriter, r *http.Request, user *web.U
 		return web.BadRequest("This video is already queued for processing.")
 	}
 	s.env.Audit(r, user.ID, "transcode_retried", "video", uuid)
+	if status == "ready" {
+		web.Redirect(w, "/admin/videos") // it stays ready
+		return nil
+	}
 	web.Redirect(w, "/admin/videos?status=uploading")
 	return nil
 }

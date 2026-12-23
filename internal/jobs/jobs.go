@@ -8,6 +8,7 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/OMG-Software/Atomiser/internal/db"
 )
@@ -22,7 +23,13 @@ func Enqueue(ctx context.Context, q db.Querier, videoID int64) (int64, error) {
 	return res.LastInsertId()
 }
 
+// ErrNothingToRetry means that every quality of the video is there.
+var ErrNothingToRetry = errors.New("no quality of this video has failed")
+
 // Retry processes a video again. It reports false if work is already pending.
+//
+// A video that can be played stays that way: only the qualities that failed are
+// queued, as pending renditions of a ready video. Anything else starts over.
 func Retry(ctx context.Context, conn *sql.DB, videoID int64) (bool, error) {
 	queued := false
 	err := db.InTx(ctx, conn, func(tx *sql.Tx) error {
@@ -31,6 +38,18 @@ func Retry(ctx context.Context, conn *sql.DB, videoID int64) (bool, error) {
 			"SELECT COUNT(*) FROM transcode_jobs WHERE video_id = ? AND status IN ('queued', 'running')", videoID).
 			Scan(&pending)
 		if err != nil || pending > 0 {
+			return err
+		}
+		var status string
+		if err := tx.QueryRowContext(ctx, "SELECT status FROM videos WHERE id = ?", videoID).Scan(&status); err != nil {
+			return err
+		}
+		if status == "ready" {
+			if err := queueFailedRenditions(ctx, tx, videoID); err != nil {
+				return err
+			}
+			_, err = Enqueue(ctx, tx, videoID)
+			queued = err == nil
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM video_renditions WHERE video_id = ?", videoID); err != nil {
@@ -44,6 +63,27 @@ func Retry(ctx context.Context, conn *sql.DB, videoID int64) (bool, error) {
 		return err
 	})
 	return queued && err == nil, err
+}
+
+func queueFailedRenditions(ctx context.Context, tx *sql.Tx, videoID int64) error {
+	// Nothing is working on the video, so these were left by an attempt of the
+	// Python version that was cut short.
+	_, err := tx.ExecContext(ctx, "DELETE FROM video_renditions WHERE video_id = ? AND status = 'pending'", videoID)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `
+		UPDATE video_renditions SET status = 'pending'
+		WHERE video_id = ? AND status = 'failed' AND NOT EXISTS (
+			SELECT 1 FROM video_renditions ok
+			WHERE ok.video_id = video_renditions.video_id AND ok.label = video_renditions.label AND ok.status = 'ready')`, videoID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return ErrNothingToRetry
 }
 
 // requeueStranded recovers work that nobody is doing: jobs whose worker died,
