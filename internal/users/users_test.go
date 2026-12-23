@@ -146,6 +146,7 @@ func TestChangePasswordRejected(t *testing.T) {
 		{testutil.Password, good, good + "x", "do not match"},
 		{testutil.Password, testutil.Password, testutil.Password, "different from your current"},
 		{testutil.Password, "short1", "short1", "at least 12 characters"},
+		{testutil.Password, strings.Repeat("a1", 65), strings.Repeat("a1", 65), "at most 128 characters"},
 	} {
 		page := c.Post("/profile/password", url.Values{
 			"current_password": {tc.current}, "new_password": {tc.password}, "confirm_password": {tc.confirm},

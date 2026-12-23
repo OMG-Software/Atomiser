@@ -74,7 +74,7 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) error {
 	if n := utf8.RuneCountInString(name); n < 1 || n > maxDisplayNameLength {
 		return refuse("Display name must be between 1 and 80 characters")
 	}
-	if message := passwordError(password); message != "" {
+	if message := security.PasswordPolicyError(password); message != "" {
 		return refuse(message)
 	}
 	hash, err := security.HashPassword(ctx, password) // slow, so not inside the transaction

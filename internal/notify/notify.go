@@ -101,8 +101,10 @@ func (s *Service) QueueNewVideo(ctx context.Context, videoID int64) (int, error)
 		var ownerID int64
 		var title, uploader string
 		var description sql.NullString
+		// An owner without a display name must not have their address sent to
+		// every subscriber instead.
 		err := tx.QueryRowContext(ctx, `
-			SELECT v.uuid, v.title, v.description, v.owner_id, COALESCE(NULLIF(u.display_name, ''), u.email)
+			SELECT v.uuid, v.title, v.description, v.owner_id, COALESCE(NULLIF(u.display_name, ''), 'Member')
 			FROM videos v JOIN users u ON v.owner_id = u.id
 			WHERE v.id = ? AND v.status = 'ready' AND v.visibility = 'site' AND v.notified_at IS NULL`, videoID).
 			Scan(&uuid, &title, &description, &ownerID, &uploader)

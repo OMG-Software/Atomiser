@@ -28,6 +28,10 @@ jobs:
           fi
       - name: Vet
         run: go vet ./...
+      # The standard library is compiled into the binary, so this also tells when
+      # the minimum Go version in go.mod has to be raised.
+      - name: Check for known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       # Debian and Ubuntu build ffmpeg without libopenh264, the encoder Atomiser
       # uses, so tests that really transcode skip themselves here. The transcode
       # job below runs them.

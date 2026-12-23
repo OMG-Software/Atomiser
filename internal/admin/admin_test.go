@@ -392,6 +392,26 @@ func TestRetry(t *testing.T) {
 	}
 }
 
+// Retrying takes a playable video offline, so that has to be confirmed first.
+func TestRetryOfAPlayableVideoAsksFirst(t *testing.T) {
+	t.Parallel()
+	h := testutil.New(t)
+	admin := h.CreateUser("admin@example.com", roles.Admin)
+	c := h.LoginAs(admin)
+	broken, _ := addVideo(h, admin, "Broken", "failed")
+	incomplete, _ := addVideo(h, admin, "Incomplete", "ready")
+	h.Exec("INSERT INTO video_renditions (video_id, label, file_path, status) SELECT id, '480p', '', 'failed' FROM videos WHERE uuid = ?", incomplete)
+
+	page := c.Get("/admin/videos").Want(t, http.StatusOK).Text
+	for uuid, asks := range map[string]bool{broken: false, incomplete: true} {
+		_, form, found := strings.Cut(page, `action="/admin/videos/`+uuid+`/retry"`)
+		tag, _, _ := strings.Cut(form, ">")
+		if !found || strings.Contains(tag, "data-confirm=") != asks {
+			t.Errorf("incomplete = %v: retry form found = %v, with attributes %q", asks, found, tag)
+		}
+	}
+}
+
 func TestVideoStatusFilter(t *testing.T) {
 	t.Parallel()
 	h := testutil.New(t)

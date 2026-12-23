@@ -117,9 +117,13 @@ func deriveKey(ctx context.Context, plain string, salt []byte, time, memory uint
 	return argon2.IDKey([]byte(plain), salt, time, memory, threads, keyLen), nil
 }
 
-// PasswordPolicyError returns a human-readable policy violation, or "".
+// PasswordPolicyError returns a human-readable policy violation, or "". It is for
+// new passwords only: an old one may be longer than the maximum.
 func PasswordPolicyError(password string) string {
 	password = strings.TrimSpace(password)
+	if utf8.RuneCountInString(password) > 128 {
+		return "Password must be at most 128 characters"
+	}
 	if utf8.RuneCountInString(password) < 12 ||
 		!strings.ContainsFunc(password, unicode.IsLetter) || !strings.ContainsFunc(password, unicode.IsDigit) {
 		return "Password must be at least 12 characters with letters and digits"

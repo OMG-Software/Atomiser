@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 
@@ -102,16 +101,6 @@ func accountByEmail(ctx context.Context, q db.Querier, email string) (*account, 
 	}
 	a.totpSecret = secret.String
 	return &a, err
-}
-
-const maxPasswordLength = 128
-
-// passwordError explains why a new password is unacceptable, or returns "".
-func passwordError(password string) string {
-	if utf8.RuneCountInString(password) > maxPasswordLength {
-		return "Password must be at most 128 characters"
-	}
-	return security.PasswordPolicyError(password)
 }
 
 // changedOne reports whether a conditional UPDATE or INSERT took effect.

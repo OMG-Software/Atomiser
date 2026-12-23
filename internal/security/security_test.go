@@ -1,6 +1,7 @@
 package security
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -33,6 +34,7 @@ func TestMalformedHashesFail(t *testing.T) {
 func TestPolicyAndGenerator(t *testing.T) {
 	for password, ok := range map[string]bool{
 		"short1": false, "alllettersonly": false, "123456789012": false, "   abc123   ": false, "longenough123": true,
+		strings.Repeat("é1", 64): true, strings.Repeat("é1", 64) + "x": false,
 	} {
 		if got := PasswordPolicyError(password) == ""; got != ok {
 			t.Errorf("%q accepted = %v", password, got)

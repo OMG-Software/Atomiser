@@ -159,7 +159,7 @@ func (s *Service) reset(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	password := strings.TrimSpace(r.PostFormValue("password"))
-	message := passwordError(password)
+	message := security.PasswordPolicyError(password)
 	if password != strings.TrimSpace(r.PostFormValue("confirm_password")) {
 		message = "The two passwords do not match."
 	}

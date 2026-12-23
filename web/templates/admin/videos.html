@@ -55,7 +55,8 @@
             <td title="{{.CreatedAt.Format "2006-01-02 15:04:05"}} UTC">{{timeago .CreatedAt}}</td>
             <td>
               {{if or (eq .Status "failed") .Incomplete}}
-                <form method="POST" action="/admin/videos/{{.UUID}}/retry" style="display:inline;">
+                <form method="POST" action="/admin/videos/{{.UUID}}/retry" style="display:inline;"
+                      {{if .Incomplete}}data-confirm="Process this video again from the original? Nobody can watch it until that has finished, and if every quality fails it stays unavailable until a later retry succeeds."{{end}}>
                   <input type="hidden" name="csrf" value="{{$.CSRF}}">
                   <button type="submit" class="btn btn-secondary btn-small">Retry</button>
                 </form>

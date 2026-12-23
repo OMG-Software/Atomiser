@@ -560,7 +560,7 @@ sudo journalctl -u atomiser -n 50 --no-pager
 
 Carry over any changes you made to the old unit, except `ExecStart`, `ExecReload` and the `PATH` for the virtual environment. The journal should show `listening` with the socket path. If you used a separate Python worker, replace it as described in [Separate worker process](#separate-worker-process).
 
-If the start fails, the database has not been changed, and the journal says why.
+If the start fails, the journal says why. An error that begins with `upgrading the database` means that the upgrade was undone and the database is as it was. After any other error the database may already be upgraded. That does no harm: the Python version can still open it.
 
 ### Step 6. Replace the nginx site
 

@@ -163,6 +163,24 @@ func TestNewVideoQueuesOneEmailPerSubscriber(t *testing.T) {
 	}
 }
 
+func TestNewVideoHidesEmailOfNamelessOwner(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	owner := h.CreateUser("secret@example.com", roles.Member)
+	h.CreateUser("a@example.com", roles.Member)
+	for _, name := range []any{nil, ""} {
+		h.Exec("DELETE FROM email_queue")
+		h.Exec("UPDATE users SET display_name = ? WHERE id = ?", name, owner.ID)
+		if n := queueVideo(t, h, addVideo(h, owner, "Clip")); n != 1 {
+			t.Fatalf("name %v: queued %d", name, n)
+		}
+		mail := h.Text("SELECT subject || char(10) || body FROM email_queue")
+		if strings.Contains(mail, "secret") || !strings.Contains(mail, "Member posted a new video on ") {
+			t.Errorf("name %v:\n%s", name, mail)
+		}
+	}
+}
+
 func TestNewVideoNotifiesNobody(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
