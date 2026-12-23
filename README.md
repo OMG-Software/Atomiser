@@ -34,7 +34,7 @@ Earlier releases were written in Python. This version uses the same database and
 
 ## Quick start (local)
 
-1. Install [Go](https://go.dev/dl/) (the version in `go.mod` or newer) and ffmpeg with the `libopenh264` encoder. Fedora: `sudo dnf install golang ffmpeg-free openh264`. The ffmpeg packages of Debian and Ubuntu lack that encoder; with those, set `TRANSCODE_VIDEOS=false` in the next step and uploads are served as they are.
+1. Install [Go](https://go.dev/dl/) (the version in `go.mod` or newer) and ffmpeg with the `libopenh264` or `libx264` encoder. Fedora: `sudo dnf install golang ffmpeg-free openh264`. Debian and Ubuntu: `sudo apt install ffmpeg`.
 2. Clone the repository and create your settings:
    ```bash
    git clone https://github.com/OMG-Software/Atomiser.git
@@ -66,7 +66,7 @@ Earlier releases were written in Python. This version uses the same database and
 
 Settings come from environment variables and from `.env` in the working directory. [`.env.example`](.env.example) describes all of them.
 
-For development, `make test` runs the tests with the race detector, `make vet` runs `go vet`, and `make dist` builds a release archive. Tests that transcode need `libopenh264` and are skipped without it. [`AGENTS.md`](AGENTS.md) describes the code and its rules.
+For development, `make test` runs the tests with the race detector, `make vet` runs `go vet`, `make dist` builds a release archive, and `make packages` builds the `.deb` and `.rpm` packages. Tests that transcode need one of the two encoders and are skipped without it. [`AGENTS.md`](AGENTS.md) describes the code and its rules.
 
 ## Roles
 
@@ -76,7 +76,11 @@ For development, `make test` runs the tests with the race detector, `make vet` r
 
 ## Production deployment
 
-The recommended stack is a Linux VPS/bare-metal server with nginx as a reverse proxy. A detailed, step-by-step guide is in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md); the high-level steps are:
+The recommended stack is a Linux VPS/bare-metal server with nginx as a reverse proxy.
+
+The rolling release [`latest`](https://github.com/OMG-Software/Atomiser/releases/tag/latest) has packages for Ubuntu, Debian, Fedora and RHEL (64-bit x86), rebuilt on every merge to `main`. They create the `atomiser` user and group and a service that runs as that user. See [Install a package](docs/DEPLOYMENT.md#install-a-package) for the commands and what to do afterwards.
+
+A detailed, step-by-step guide is in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). The high-level steps without a package are:
 
 1. Run `make dist` and extract the archive to `/opt/atomiser` on the server.
 2. Create an unprivileged user and give it `/opt/atomiser/data` and `/opt/atomiser/uploads`.

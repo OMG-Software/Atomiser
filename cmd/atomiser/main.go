@@ -153,7 +153,10 @@ func startWorkers(ctx context.Context, app *server.App, transcode, email bool) <
 		})
 	}
 	if transcode {
-		start(app.Jobs.Run)
+		start(func(ctx context.Context) error {
+			app.Videos.CheckEncoder(ctx)
+			return app.Jobs.Run(ctx)
+		})
 	}
 	if email {
 		start(app.Notify.Run)

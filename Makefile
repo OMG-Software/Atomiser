@@ -3,7 +3,7 @@ GOARCH ?= amd64
 
 DIST := atomiser-$(GOOS)-$(GOARCH)
 
-.PHONY: build test vet run dist clean
+.PHONY: build test vet run dist packages clean
 
 build:
 	CGO_ENABLED=0 go build -trimpath -o atomiser ./cmd/atomiser
@@ -28,6 +28,10 @@ dist:
 	cp .env.example LICENSE dist/$(DIST)/
 	tar -C dist --owner=0 --group=0 --sort=name -czf dist/$(DIST).tar.gz $(DIST)
 	cd dist && sha256sum $(DIST).tar.gz > $(DIST).tar.gz.sha256
+
+# The .deb and .rpm packages of the rolling release, in dist/packages.
+packages:
+	packaging/build.sh
 
 clean:
 	rm -rf atomiser dist

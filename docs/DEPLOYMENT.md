@@ -2,6 +2,8 @@
 
 This guide covers a production deployment of Atomiser on **Fedora 44** using **nginx** as the reverse proxy and **systemd** to run the service.
 
+There are also packages for Ubuntu, Debian, Fedora and RHEL. They do sections 1, 2 and 5 of this guide for you: see [Install a package](#install-a-package).
+
 Atomiser is one static binary. Templates, static files and database migrations are compiled into it, so a server needs that file, a configuration file, two data directories and ffmpeg. There is no language runtime and nothing else to install.
 
 > **Already running the Python version?** Go straight to [Upgrading from the Python version](#11-upgrading-from-the-python-version). Your database, uploads, accounts and passwords carry over.
@@ -13,7 +15,7 @@ The example domain used below is `example.com`. Replace it with your own domain 
 ## What you need
 
 - A Fedora 44 server (Server or Cloud edition) with root or sudo access.
-- `ffmpeg` and `ffprobe`, with the **`libopenh264`** encoder.
+- `ffmpeg` and `ffprobe`, with the **`libopenh264`** or the **`libx264`** encoder.
 - `nginx`.
 - `certbot` and the nginx plugin.
 - The `sqlite3` command-line tool, used by the backup, upgrade and
@@ -38,11 +40,88 @@ nothing when it works:
 ffmpeg -v error -f lavfi -i testsrc=d=1 -c:v libopenh264 -f null -
 ```
 
-> **Other distributions:** Debian and Ubuntu build their ffmpeg packages without
-> `libopenh264`. There you need an ffmpeg build that includes it, or
-> `TRANSCODE_VIDEOS=false`, which serves each upload as it is.
+> **Other distributions:** the `ffmpeg` package of Debian and Ubuntu has the other
+> encoder, `libx264`, and works as it is. Atomiser tries both at startup and logs
+> which one it uses. With neither, set `TRANSCODE_VIDEOS=false`, which serves each
+> upload as it is.
 
 If you plan to use `firewalld`, keep it enabled; the firewall section below opens ports 80 and 443.
+
+---
+
+## Install a package
+
+Every merge to `main` that passes the tests replaces the packages of the rolling release [`latest`](https://github.com/OMG-Software/Atomiser/releases/tag/latest). They are for 64-bit x86 only.
+
+| System | Package | Tested on |
+|---|---|---|
+| Ubuntu | `atomiser-ubuntu-amd64.deb` | 24.04, 26.04 |
+| Debian | `atomiser-debian-amd64.deb` | 12, 13 |
+| Fedora | `atomiser-fedora-x86_64.rpm` | 44 |
+| RHEL and its rebuilds | `atomiser-rhel-x86_64.rpm` | AlmaLinux 9, 10 |
+
+A package
+
+- creates the system user and group `atomiser`, which cannot log in;
+- installs the program to `/opt/atomiser`, with `data` and `uploads` owned by that user;
+- creates `/etc/atomiser/atomiser.env`, readable by root only, with production settings;
+- installs, enables and starts the service `atomiser`, which runs as that user.
+
+**Ubuntu and Debian** (put `debian` in the file name on Debian):
+
+```bash
+curl -fLO https://github.com/OMG-Software/Atomiser/releases/download/latest/atomiser-ubuntu-amd64.deb
+curl -fLO https://github.com/OMG-Software/Atomiser/releases/download/latest/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+sudo apt install ./atomiser-ubuntu-amd64.deb
+```
+
+**Fedora:**
+
+```bash
+curl -fLO https://github.com/OMG-Software/Atomiser/releases/download/latest/atomiser-fedora-x86_64.rpm
+curl -fLO https://github.com/OMG-Software/Atomiser/releases/download/latest/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+sudo dnf install ./atomiser-fedora-x86_64.rpm
+```
+
+**RHEL** has no ffmpeg of its own, so first add [EPEL](https://docs.fedoraproject.org/en-US/epel/getting-started/) and the CodeReady Builder repository that it needs (`sudo crb enable`). On **RHEL 10** the ffmpeg in EPEL comes without a working H.264 encoder; take the one from [RPM Fusion](https://rpmfusion.org/Configuration) instead, before you install Atomiser:
+
+```bash
+sudo dnf install https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-10.noarch.rpm
+sudo dnf install ffmpeg
+```
+
+Then install `atomiser-rhel-x86_64.rpm` in the same way as on Fedora.
+
+The packages are not signed. The checksums catch a damaged download, not a tampered release.
+
+### After installing
+
+1. Set `WEBAUTHN_RP_ID` and `SITE_URL` in `/etc/atomiser/atomiser.env`, look through the other settings ([section 3](#3-configure-the-environment)), and run `sudo systemctl restart atomiser`.
+2. Create the first account ([section 4](#4-bootstrap-the-first-configurator)).
+3. Continue with [section 6](#6-open-the-firewall): firewall, certificate and nginx, and on Fedora and RHEL also SELinux.
+
+On Debian and Ubuntu, `certbot` and `python3-certbot-nginx` are the packages for the certificate, renewal is already switched on (skip the `certbot-renew.timer` command), and there is no SELinux to set up. Debian 12, Ubuntu 24.04 and RHEL 9 have an nginx older than 1.25.1: change the `http2` lines in `atomiser.conf` as its comment says.
+
+### Upgrading and removing
+
+Download and install the new package in the same way, after a [backup](#backups). It keeps your settings, upgrades the database and restarts the service, unless you have stopped or disabled it. If the default settings have changed, the new ones are put next to yours as `atomiser.env.rpmnew` on Fedora and RHEL; on Debian and Ubuntu `apt` asks, and the default is to keep yours.
+
+The release holds only the newest build. The packages of earlier merges can be downloaded for 90 days by anyone signed in to GitHub, from the `CI` run of that merge under [Actions](https://github.com/OMG-Software/Atomiser/actions/workflows/ci.yml?query=branch%3Amain).
+
+Removing the package, even with `apt purge`, leaves `/opt/atomiser/data`, `/opt/atomiser/uploads` and the user `atomiser` in place. Delete them yourself if you no longer need the videos.
+
+### Moving a manual install to the package
+
+Install the package over it. Your settings, database and uploads stay as they are. Then remove the hand-copied unit files, which would otherwise hide the packaged ones; first move any changes of yours to a drop-in with `sudo systemctl edit atomiser`:
+
+```bash
+sudo rm -f /etc/systemd/system/atomiser.service /etc/systemd/system/atomiser-worker.service
+sudo systemctl daemon-reload
+sudo systemctl enable atomiser        # and atomiser-worker, if you use it
+sudo systemctl restart atomiser
+```
 
 ---
 
@@ -187,7 +266,7 @@ values in a second file, which the worker unit reads after the shared one:
 
 ```bash
 printf 'RUN_TRANSCODE_WORKER=true\nRUN_EMAIL_WORKER=true\n' | sudo tee /etc/atomiser/worker.env
-sudo cp /opt/atomiser/nginx/atomiser-worker.service /etc/systemd/system/
+sudo cp /opt/atomiser/nginx/atomiser-worker.service /etc/systemd/system/   # not with a package, which has it
 sudo systemctl daemon-reload
 sudo systemctl restart atomiser
 sudo systemctl enable --now atomiser-worker
@@ -661,7 +740,7 @@ This does **not** include `data` and `uploads`: keep those two. Python itself ca
 
 ### Update the application
 
-Build a fresh archive on your development machine and transfer it to the server:
+If you installed a package, see [Upgrading and removing](#upgrading-and-removing). Otherwise build a fresh archive on your development machine and transfer it to the server:
 
 ```bash
 # dev machine
@@ -796,7 +875,8 @@ The app has authorised the request, but nginx cannot serve the file. Check that 
 
 ### Uploads fail or videos do not transcode
 
-- Verify that ffmpeg works and can encode. The last command prints nothing when all is well:
+- Look for `ready to transcode` in the journal after a start; it names the encoder in use. `videos cannot be transcoded` means that ffmpeg is missing or has no working H.264 encoder, and gives the reason for each one tried. On RHEL 10 see [Install a package](#install-a-package). Once ffmpeg is fixed, use the retry button; no restart is needed.
+- Verify that ffmpeg works and can encode. The last command prints nothing when all is well (use `libx264` on Debian and Ubuntu):
   ```bash
   sudo -u atomiser ffmpeg -version
   sudo -u atomiser ffprobe -version

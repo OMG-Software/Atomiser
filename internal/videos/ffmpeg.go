@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/h2non/filetype/matchers"
@@ -157,11 +158,61 @@ func renditionsFor(sourceHeight int) []rendition {
 	return specs
 }
 
+// h264Encoders are the encoders to choose from, in order of preference. Fedora
+// and RHEL 9 have the first one, Debian, Ubuntu and RPM Fusion the second.
+var h264Encoders = []string{"libopenh264", "libx264"}
+
+var workingEncoder struct {
+	sync.Mutex
+	name string
+}
+
+// h264Encoder returns the first encoder that works, and remembers it. Asking
+// ffmpeg for a list is not enough: distributions that may not ship OpenH264
+// install a stub that is listed, but fails when it is used.
+func h264Encoder(ctx context.Context) (string, error) {
+	workingEncoder.Lock()
+	defer workingEncoder.Unlock()
+	if workingEncoder.name != "" {
+		return workingEncoder.name, nil
+	}
+	var errs []error
+	for _, name := range h264Encoders {
+		_, err := run(ctx, "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=0.2:s=320x240",
+			"-vf", "format=yuv420p", "-c:v", name, "-f", "null", "-")
+		if err == nil {
+			workingEncoder.name = name
+			return name, nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", name, err))
+	}
+	return "", fmt.Errorf("ffmpeg has no working H.264 encoder: %w", errors.Join(errs...))
+}
+
+// CheckEncoder logs which encoder is used. Without one every upload fails, so
+// that should not only come to light with the first of them.
+func (s *Service) CheckEncoder(ctx context.Context) {
+	if !s.env.Cfg.TranscodeVideo {
+		return
+	}
+	name, err := h264Encoder(ctx)
+	switch {
+	case err == nil:
+		s.env.Log.Info("ready to transcode", "encoder", name)
+	case ctx.Err() == nil:
+		s.env.Log.Error("videos cannot be transcoded; see \"Uploads fail or videos do not transcode\" in docs/DEPLOYMENT.md", "error", err)
+	}
+}
+
 // transcodeTo writes one H.264 MP4 rendition.
 func transcodeTo(ctx context.Context, src, dest string, r rendition) error {
+	encoder, err := h264Encoder(ctx)
+	if err != nil {
+		return err
+	}
 	return ffmpeg(ctx, src, dest, nil,
 		"-vf", fmt.Sprintf("scale=-2:%d,format=yuv420p", r.height),
-		"-c:v", "libopenh264",
+		"-c:v", encoder,
 		"-b:v", r.videoBitrate,
 		"-c:a", "aac",
 		"-b:a", r.audioBitrate,

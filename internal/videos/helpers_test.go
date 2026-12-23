@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -54,8 +55,19 @@ func needEncoder(t *testing.T, name string) {
 	}
 }
 
+var canTranscode = sync.OnceValue(func() bool {
+	return slices.ContainsFunc([]string{"libopenh264", "libx264"}, func(encoder string) bool {
+		return exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=0.2", "-c:v", encoder, "-f", "null", "-").Run() == nil
+	})
+})
+
 // needTranscoding skips the test unless renditions can really be produced.
-func needTranscoding(t *testing.T) { t.Helper(); needEncoder(t, "libopenh264") }
+func needTranscoding(t *testing.T) {
+	t.Helper()
+	if !canTranscode() {
+		t.Skip("no ffmpeg with a working H.264 encoder")
+	}
+}
 
 // clip returns a one-second video, generated once per name and size. It avoids
 // H.264, which many builds of ffmpeg cannot encode.

@@ -130,7 +130,7 @@ func TestUpgradedPendingVideoIsTranscoded(t *testing.T) {
 			t.Parallel()
 			h := upgraded(t, fixture)
 			raw := filepath.Join(h.Cfg.RawDir(), pendingVideo+".mp4")
-			clip := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=1:s=160x120", "-c:v", "libopenh264", raw)
+			clip := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=1:s=160x120", "-c:v", "mpeg4", raw)
 			if out, err := clip.CombinedOutput(); err != nil {
 				t.Skipf("cannot make a test clip: %v %s", err, out)
 			}

@@ -23,7 +23,8 @@ It was ported from Python (FastAPI). Sites that ran the Python version upgrade i
 | 2FA / passkeys | TOTP (`pquerna/otp`) and WebAuthn (`go-webauthn/webauthn`) |
 | Sessions | Server-side SQLite sessions; `HttpOnly`, `Secure` (in production), `SameSite=Lax` cookie |
 | CSRF | Double-submit cookie pattern |
-| Video transcoding | `ffmpeg` and `ffprobe` subprocesses, encoder `libopenh264` |
+| Video transcoding | `ffmpeg` and `ffprobe` subprocesses, encoder `libopenh264` or `libx264`, whichever works |
+| Packages | `.deb` and `.rpm`, built with `nfpm` by `packaging/build.sh` |
 | CSS/JS | Vanilla; no build step. Embedded in the binary |
 
 ## Project layout
@@ -62,8 +63,15 @@ Atomiser/
 ├── docs/
 │   ├── DEPLOYMENT.md        # Production deployment and upgrade guide
 │   └── PLAN.md              # Original implementation plan of the Python version (historical)
-├── .github/workflows/ci.yml
-├── Makefile                 # build, test, vet, run, dist, clean
+├── packaging/
+│   ├── nfpm.yaml            # Contents of the .deb and .rpm packages
+│   ├── preinstall.sh        # Creates the atomiser user and group
+│   ├── deb/, rpm/           # Install and removal scripts of each format
+│   ├── build.sh             # Builds the four packages into dist/packages
+│   ├── test.sh              # Installs, upgrades and removes one in a container
+│   └── publish-latest.sh    # Updates the rolling release (run by CI)
+├── .github/workflows/ci.yml # Tests, packages, and the rolling release
+├── Makefile                 # build, test, vet, run, dist, packages, clean
 ├── .env.example             # Every setting, documented
 ├── README.md                # Quick start and feature overview
 ├── LICENSE                  # GNU AGPL v3.0
@@ -131,6 +139,7 @@ Register a route with `env.User(h)` to require a login, or `env.Role(roles.Admin
 - Uploads are read as a stream, so form fields have to come before the file; the CSRF token is checked before any file content is accepted.
 - Transcoding produces 720p, 480p, and 360p H.264 MP4s, never larger than the source, with a midpoint thumbnail, in `uploads/videos/<video_uuid>/`. `renditions` and `formats` in `internal/videos/ffmpeg.go` hold the settings.
 - **An uploaded file is hostile input to ffmpeg.** `inputArgs` names the demuxer and limits protocols to `file`, so that a crafted file cannot be read as a playlist or reach the network. Every ffmpeg and ffprobe call on an upload must use it.
+- `h264Encoder` picks the encoder by **trying** each one. Do not decide by the list that ffmpeg prints: Fedora and RHEL 10 can have a stub that is listed but always fails. The two take different options, so an option added to `transcodeTo` must work with both.
 - Streaming is done via `/videos/<uuid>` (HTML player) and `/stream/<uuid>/<filename>` (the actual file). In production `serveFile` sets `X-Accel-Redirect` and nginx handles byte ranges; in development the app serves the file itself.
 - **Never emit several same-type `<source>` elements.** A browser plays the first source it *supports*, so three `video/mp4` sources always meant only 720p was ever served. The player ships one `src` plus a quality selector in `web/static/js/player.js`.
 - `videos.Service.Delete` removes the original, every rendition, the thumbnail and the per-video directory, then the row. Use it for anything that deletes a video; deleting only the DB row leaks the media forever. Deleting a user cascades to video rows, so their videos have to be deleted this way first.
@@ -184,7 +193,7 @@ Register a route with `env.User(h)` to require a login, or `env.Role(roles.Admin
 
 ## Environment and running locally
 
-1. Install Go (the version in `go.mod` or newer) and ffmpeg with the `libopenh264` encoder. On Fedora these are the packages `golang`, `ffmpeg-free` and `openh264`; Debian's and Ubuntu's ffmpeg does not have the encoder.
+1. Install Go (the version in `go.mod` or newer) and ffmpeg with the `libopenh264` or `libx264` encoder. On Fedora these are the packages `golang`, `ffmpeg-free` and `openh264`; on Debian and Ubuntu `ffmpeg` has the second one.
 2. Copy `.env.example` to `.env`. The defaults work.
 3. Bootstrap the first Configurator, which prints a one-time password:
    ```bash
@@ -201,7 +210,7 @@ Templates and static files are compiled in, so restart to see a change to them.
 
 - Run `gofmt -l .`, `make vet` and `make test` (which uses the race detector) before committing. CI does the same.
 - Tests that go through HTTP use `internal/testutil`: `testutil.New(t)` starts the whole app on a temporary database, `h.LoginAs(user)` returns a client that handles cookies and CSRF.
-- Tests that really transcode skip themselves if ffmpeg lacks `libopenh264`. CI runs them in a Fedora container; the main CI job, on Ubuntu, skips them. Check for skips before you conclude that a transcoding change works.
+- Tests that really transcode skip themselves if ffmpeg has no working H.264 encoder. CI runs them with `libx264` on Ubuntu and with `libopenh264` in a Fedora container. Check for skips before you conclude that a transcoding change works.
 - Do not wait with a fixed sleep in a test; poll for the condition.
 
 ## Common gotchas
@@ -233,4 +242,6 @@ Production uses nginx as a reverse proxy to the app's unix socket (`LISTEN_SOCKE
 - Static files are served by the app, and nginx proxies `/static/`. Do not point nginx at a directory for them: on an upgraded server it would serve the old theme from leftover files.
 - Video and thumbnail files are served through the internal `/internal/` location after the app returns `X-Accel-Redirect`. Never expose `/internal/` directly to the internet.
 - The systemd units confine ffmpeg as well as the app. If a change makes either need more access, change the unit deliberately and explain it there.
+- **Rolling release.** A push to `main` that passes every CI job moves the tag `latest` and replaces the packages of that release; the tag is not a version, so never build on it staying put. The packages use the same paths and units as the manual install in `docs/DEPLOYMENT.md`. Keep it that way, because a package can be installed over one.
+- Package scripts must never delete or replace the database, the uploads or `/etc/atomiser/atomiser.env`, and must leave a service alone that the administrator has disabled. `packaging/test.sh` checks this; run it for a `.deb` and an `.rpm` after changing anything in `packaging/` or the units.
 - The service must not need anything on the server except ffmpeg and its two data directories.

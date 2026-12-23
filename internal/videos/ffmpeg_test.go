@@ -114,6 +114,35 @@ func TestHostileInputIsConfined(t *testing.T) {
 	}
 }
 
+// Fedora's and EPEL's stub for OpenH264 is listed by ffmpeg but cannot encode.
+func TestEncoderThatOnlyLooksAvailableIsPassedOver(t *testing.T) {
+	forget := func() { workingEncoder.name = "" }
+	forget()
+	t.Cleanup(forget)
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	use := func(script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	use(`echo "Invalid argument" >&2; exit 171`)
+	if _, err := h264Encoder(t.Context()); err == nil || !strings.Contains(err.Error(), "no working H.264 encoder") ||
+		!strings.Contains(err.Error(), "libx264: ") || !strings.Contains(err.Error(), "Invalid argument") {
+		t.Errorf("with no encoder: %v", err)
+	}
+	use(`case "$*" in *libopenh264*) exit 171;; esac`) // installed while the site is running
+	if name, err := h264Encoder(t.Context()); name != "libx264" || err != nil {
+		t.Errorf("chose %q, %v", name, err)
+	}
+	use("exit 1")
+	if name, err := h264Encoder(t.Context()); name != "libx264" || err != nil {
+		t.Errorf("the choice was not remembered: %q, %v", name, err)
+	}
+}
+
 // Phones store portrait video sideways and record a rotation.
 func TestRotationIsApplied(t *testing.T) {
 	dir := t.TempDir()

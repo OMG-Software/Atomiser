@@ -1,0 +1,5 @@
+#!/bin/sh
+# The database, the uploads and the user that owns them stay: nothing else has a
+# copy of the videos.
+[ -d /run/systemd/system ] && systemctl daemon-reload
+exit 0

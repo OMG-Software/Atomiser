@@ -1,0 +1,76 @@
+# One description for all packages; packaging/build.sh turns it into a .deb for
+# Debian and Ubuntu and an .rpm for Fedora and RHEL. The layout is the one that
+# docs/DEPLOYMENT.md describes, so a package can also take over a manual install.
+name: atomiser
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: none
+release: ${RELEASE}
+section: video
+priority: optional
+maintainer: OMG Software <https://github.com/OMG-Software/Atomiser>
+vendor: OMG Software
+homepage: https://github.com/OMG-Software/Atomiser
+license: AGPL-3.0-only
+description: |
+  Private, invite-only video hosting for a community
+  Members upload videos, which are transcoded and can only be watched after
+  signing in. Runs as a systemd service behind nginx.
+
+rpm:
+  buildhost: localhost # otherwise the name of the machine that built it
+
+contents:
+  # Listed so that removing the package removes them, if they are empty.
+  - {dst: /etc/atomiser, type: dir, file_info: {mode: 0755}}
+  - {dst: /opt/atomiser, type: dir, file_info: {mode: 0755}}
+  - {dst: /opt/atomiser/bin, type: dir, file_info: {mode: 0755}}
+  - {dst: /opt/atomiser/docs, type: dir, file_info: {mode: 0755}}
+  - {dst: /opt/atomiser/nginx, type: dir, file_info: {mode: 0755}}
+  - src: ${BUILD}/atomiser
+    dst: /opt/atomiser/bin/atomiser
+    expand: true
+    file_info: {mode: 0755}
+  - src: nginx/atomiser.service
+    dst: /usr/lib/systemd/system/atomiser.service
+  - src: nginx/atomiser-worker.service
+    dst: /usr/lib/systemd/system/atomiser-worker.service
+  - src: nginx/atomiser.conf
+    dst: /opt/atomiser/nginx/atomiser.conf
+  - src: docs/DEPLOYMENT.md
+    dst: /opt/atomiser/docs/DEPLOYMENT.md
+  - src: LICENSE
+    dst: /opt/atomiser/LICENSE
+  # Holds secrets such as the SMTP password. systemd reads it as root.
+  - src: ${BUILD}/atomiser.env
+    dst: /etc/atomiser/atomiser.env
+    expand: true
+    type: config|noreplace
+    file_info: {mode: 0600}
+  # The service may write to these two only. nginx has to read the videos.
+  - dst: /opt/atomiser/data
+    type: dir
+    file_info: {mode: 0700, owner: atomiser, group: atomiser}
+  - dst: /opt/atomiser/uploads
+    type: dir
+    file_info: {mode: 0755, owner: atomiser, group: atomiser}
+
+overrides:
+  deb:
+    depends: [ffmpeg, passwd, init-system-helpers]
+    recommends: [nginx]
+    scripts:
+      preinstall: packaging/preinstall.sh
+      postinstall: packaging/deb/postinst
+      preremove: packaging/deb/prerm
+      postremove: packaging/deb/postrm
+  rpm:
+    # By path, because both ffmpeg-free and RPM Fusion's ffmpeg will do.
+    depends: [/usr/bin/ffmpeg, /usr/bin/ffprobe, shadow-utils, systemd]
+    recommends: [openh264, nginx]
+    scripts:
+      preinstall: packaging/preinstall.sh
+      postinstall: packaging/rpm/post
+      preremove: packaging/rpm/preun
+      postremove: packaging/rpm/postun

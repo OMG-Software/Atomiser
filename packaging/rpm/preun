@@ -1,0 +1,9 @@
+#!/bin/sh
+# 0 means that the last version is being removed, not upgraded.
+[ "$1" -eq 0 ] && [ -x /usr/bin/systemctl ] || exit 0
+if [ -d /run/systemd/system ]; then
+	systemctl disable --now atomiser-worker.service atomiser.service >/dev/null 2>&1
+else
+	systemctl disable atomiser-worker.service atomiser.service >/dev/null 2>&1
+fi
+exit 0
