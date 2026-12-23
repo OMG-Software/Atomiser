@@ -32,6 +32,12 @@ bootstrap() { # as docs/DEPLOYMENT.md says
 		/opt/atomiser/bin/atomiser bootstrap --email admin@example.com --name Admin 2>&1
 }
 
+if command -v selinuxenabled >/dev/null && selinuxenabled; then
+	fail "SELinux of the host is within reach, and installing the package would change it"
+fi
+# Whether nginx could use the socket. The policy is only looked at, not enforced.
+socket_type() { matchpathcon -n /run/atomiser/atomiser.sock | cut -d: -f3; }
+
 step "install"
 install /old/*
 grep -q "Atomiser is installed" /tmp/log || fail "no next steps shown"
@@ -47,6 +53,7 @@ is "permissions" "$(stat -c '%n %U:%G %a' /etc/atomiser/atomiser.env /opt/atomis
 /opt/atomiser/bin/atomiser root:root 755
 /opt/atomiser/data atomiser:atomiser 700
 /opt/atomiser/uploads atomiser:atomiser 755"
+if [[ -d /etc/selinux/targeted ]]; then is "label of the socket" "$(socket_type)" httpd_var_run_t; fi
 # Logged after encoding a clip inside the service's sandbox.
 for _ in $(seq 40); do grep -q "ready to transcode" <<<"$(journalctl -u atomiser)" && break; sleep 0.25; done
 journalctl -u atomiser | grep "ready to transcode" || fail "ffmpeg cannot encode"
@@ -60,6 +67,7 @@ version() { dpkg-query -W -f '${Version}' atomiser 2>/dev/null || rpm -q atomise
 was="$(version)"
 install /new/*
 answers
+if [[ -d /etc/selinux/targeted ]]; then is "label of the socket" "$(socket_type)" httpd_var_run_t; fi
 [[ "$(version)" != "$was" ]] || fail "still at $was"
 [[ "$(pid)" != "$before" ]] || fail "the old version is still running"
 echo "$was -> $(version), binary changed: $([[ "$binary" = "$(sha256sum </opt/atomiser/bin/atomiser)" ]] && echo no || echo yes)"
@@ -76,6 +84,7 @@ answers
 step "remove"
 remove
 is "service" "$(systemctl is-active atomiser || true)" "inactive"
+if [[ -d /etc/selinux/targeted ]]; then is "label of the socket" "$(socket_type)" var_run_t; fi
 [[ ! -e /opt/atomiser/bin ]] || fail "the program is still there"
 [[ -s /opt/atomiser/data/atomiser.db ]] && [[ -e /opt/atomiser/uploads/keep ]] || fail "data was deleted"
 getent passwd atomiser >/dev/null || fail "the owner of the data was deleted"

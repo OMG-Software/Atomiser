@@ -2,4 +2,8 @@
 # The database, the uploads and the user that owns them stay: nothing else has a
 # copy of the videos.
 [ -d /run/systemd/system ] && systemctl daemon-reload
+if [ "$1" -eq 0 ] && [ -d /etc/selinux/targeted/policy ] && command -v semodule >/dev/null; then
+	semodule -n -s targeted -X 200 -r atomiser >/dev/null 2>&1
+	selinuxenabled && load_policy
+fi
 exit 0

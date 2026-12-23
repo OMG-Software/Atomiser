@@ -2,7 +2,7 @@
 
 This guide covers a production deployment of Atomiser on **Fedora 44** using **nginx** as the reverse proxy and **systemd** to run the service.
 
-There are also packages for Ubuntu, Debian, Fedora and RHEL. They do sections 1, 2 and 5 of this guide for you: see [Install a package](#install-a-package).
+There are also packages for Ubuntu, Debian, Fedora and RHEL. They do sections 1, 2, 5 and 9 of this guide for you: see [Install a package](#install-a-package).
 
 Atomiser is one static binary. Templates, static files and database migrations are compiled into it, so a server needs that file, a configuration file, two data directories and ffmpeg. There is no language runtime and nothing else to install.
 
@@ -65,7 +65,8 @@ A package
 - creates the system user and group `atomiser`, which cannot log in;
 - installs the program to `/opt/atomiser`, with `data` and `uploads` owned by that user;
 - creates `/etc/atomiser/atomiser.env`, readable by root only, with production settings;
-- installs, enables and starts the service `atomiser`, which runs as that user.
+- installs, enables and starts the service `atomiser`, which runs as that user;
+- on Fedora and RHEL, installs an SELinux module that lets nginx use the service's socket.
 
 **Ubuntu and Debian** (put `debian` in the file name on Debian):
 
@@ -100,9 +101,9 @@ The packages are not signed. The checksums catch a damaged download, not a tampe
 
 1. Set `WEBAUTHN_RP_ID` and `SITE_URL` in `/etc/atomiser/atomiser.env`, look through the other settings ([section 3](#3-configure-the-environment)), and run `sudo systemctl restart atomiser`.
 2. Create the first account ([section 4](#4-bootstrap-the-first-configurator)).
-3. Continue with [section 6](#6-open-the-firewall): firewall, certificate and nginx, and on Fedora and RHEL also SELinux.
+3. Continue with [section 6](#6-open-the-firewall): firewall, certificate and nginx. Skip [section 9](#9-selinux).
 
-On Debian and Ubuntu, `certbot` and `python3-certbot-nginx` are the packages for the certificate, renewal is already switched on (skip the `certbot-renew.timer` command), and there is no SELinux to set up. Debian 12, Ubuntu 24.04 and RHEL 9 have an nginx older than 1.25.1: change the `http2` lines in `atomiser.conf` as its comment says.
+On Debian and Ubuntu, `certbot` and `python3-certbot-nginx` are the packages for the certificate, renewal is already switched on (skip the `certbot-renew.timer` command), and SELinux is not used unless you set it up yourself; the packages do not cover that. Debian 12, Ubuntu 24.04 and RHEL 9 have an nginx older than 1.25.1: change the `http2` lines in `atomiser.conf` as its comment says.
 
 ### Upgrading and removing
 
@@ -110,7 +111,7 @@ Download and install the new package in the same way, after a [backup](#backups)
 
 The release holds only the newest build. The packages of earlier merges can be downloaded for 90 days by anyone signed in to GitHub, from the `CI` run of that merge under [Actions](https://github.com/OMG-Software/Atomiser/actions/workflows/ci.yml?query=branch%3Amain).
 
-Removing the package, even with `apt purge`, leaves `/opt/atomiser/data`, `/opt/atomiser/uploads` and the user `atomiser` in place. Delete them yourself if you no longer need the videos.
+Removing the package, even with `apt purge`, leaves `/opt/atomiser/data`, `/opt/atomiser/uploads` and the user `atomiser` in place. It does remove the SELinux module. Delete them yourself if you no longer need the videos.
 
 ### Moving a manual install to the package
 
@@ -122,6 +123,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable atomiser        # and atomiser-worker, if you use it
 sudo systemctl restart atomiser
 ```
+
+SELinux rules that you added by hand do no harm next to those of the package.
 
 ---
 
@@ -500,6 +503,8 @@ Passkeys are bound to the site's origin, which Atomiser takes from its settings,
 ---
 
 ## 9. SELinux
+
+The Fedora and RHEL packages do this for you, with the module in `/usr/share/selinux/packages/atomiser.cil`. `sudo semodule -l | grep atomiser` shows whether it is installed.
 
 Fedora 44 defaults to enforcing SELinux. Two things need permission: nginx reading finished videos, which the default labels under `/opt` already allow, and nginx connecting to Atomiser's unix socket, which the stock policy does not. No boolean covers the socket (`httpd_can_network_connect` is about TCP), so label the socket directory and add one rule:
 

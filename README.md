@@ -78,7 +78,7 @@ For development, `make test` runs the tests with the race detector, `make vet` r
 
 The recommended stack is a Linux VPS/bare-metal server with nginx as a reverse proxy.
 
-The rolling release [`latest`](https://github.com/OMG-Software/Atomiser/releases/tag/latest) has packages for Ubuntu, Debian, Fedora and RHEL (64-bit x86), rebuilt on every merge to `main`. They create the `atomiser` user and group and a service that runs as that user. See [Install a package](docs/DEPLOYMENT.md#install-a-package) for the commands and what to do afterwards.
+The rolling release [`latest`](https://github.com/OMG-Software/Atomiser/releases/tag/latest) has packages for Ubuntu, Debian, Fedora and RHEL (64-bit x86), rebuilt on every merge to `main`. They create the `atomiser` user and group and a service that runs as that user, and set up SELinux on Fedora and RHEL. See [Install a package](docs/DEPLOYMENT.md#install-a-package) for the commands and what to do afterwards.
 
 A detailed, step-by-step guide is in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). The high-level steps without a package are:
 

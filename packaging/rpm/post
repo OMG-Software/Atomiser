@@ -1,5 +1,14 @@
 #!/bin/sh
 # $1 is the number of versions installed: 1 for a new install, more for an upgrade.
+
+# Before the service starts, because systemd labels the directory of the socket
+# when it creates it. The module is also installed while SELinux is switched off.
+if [ -d /etc/selinux/targeted/policy ] && command -v semodule >/dev/null; then
+	semodule -n -s targeted -X 200 -i /usr/share/selinux/packages/atomiser.cil ||
+		echo "The SELinux module could not be installed: nginx will answer 502." >&2
+	selinuxenabled && load_policy
+fi
+
 [ -x /usr/bin/systemctl ] || exit 0
 running() { [ -d /run/systemd/system ]; }
 running && systemctl daemon-reload
@@ -20,7 +29,7 @@ cat <<'TEXT'
 Atomiser is installed. To put it online:
   1. Set WEBAUTHN_RP_ID and SITE_URL in /etc/atomiser/atomiser.env, then run
      systemctl restart atomiser
-  2. Create the first account and set up nginx and SELinux, as described in
+  2. Create the first account and set up nginx, as described in
      /opt/atomiser/docs/DEPLOYMENT.md from section 4 on.
 
 TEXT

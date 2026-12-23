@@ -66,7 +66,8 @@ Atomiser/
 ├── packaging/
 │   ├── nfpm.yaml            # Contents of the .deb and .rpm packages
 │   ├── preinstall.sh        # Creates the atomiser user and group
-│   ├── deb/, rpm/           # Install and removal scripts of each format
+│   ├── deb/, rpm/           # Install and removal scripts of each format, and the
+│   │                        # SELinux module of the .rpm (atomiser.cil)
 │   ├── build.sh             # Builds the four packages into dist/packages
 │   ├── test.sh              # Installs, upgrades and removes one in a container
 │   └── publish-latest.sh    # Updates the rolling release (run by CI)
@@ -243,5 +244,5 @@ Production uses nginx as a reverse proxy to the app's unix socket (`LISTEN_SOCKE
 - Video and thumbnail files are served through the internal `/internal/` location after the app returns `X-Accel-Redirect`. Never expose `/internal/` directly to the internet.
 - The systemd units confine ffmpeg as well as the app. If a change makes either need more access, change the unit deliberately and explain it there.
 - **Rolling release.** A push to `main` that passes every CI job moves the tag `latest` and replaces the packages of that release; the tag is not a version, so never build on it staying put. The packages use the same paths and units as the manual install in `docs/DEPLOYMENT.md`. Keep it that way, because a package can be installed over one.
-- Package scripts must never delete or replace the database, the uploads or `/etc/atomiser/atomiser.env`, and must leave a service alone that the administrator has disabled. `packaging/test.sh` checks this; run it for a `.deb` and an `.rpm` after changing anything in `packaging/` or the units.
+- Package scripts must never delete or replace the database, the uploads or `/etc/atomiser/atomiser.env`, and must leave a service alone that the administrator has disabled. `packaging/test.sh` checks this; run it for a `.deb` and an `.rpm` after changing anything in `packaging/` or the units. It checks the SELinux module only against the policy files; containers cannot enforce it. After a change to the module, the socket or the paths, try it on a system in enforcing mode, with nginx in front.
 - The service must not need anything on the server except ffmpeg and its two data directories.

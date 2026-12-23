@@ -17,7 +17,7 @@ RUN if command -v apt-get >/dev/null; then \
       apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends systemd dbus curl procps \
         && rm -f /usr/sbin/policy-rc.d; \
     else \
-      dnf -y install systemd procps-ng && . /etc/os-release && case "\$PLATFORM_ID" in \
+      dnf -y install systemd procps-ng selinux-policy-targeted policycoreutils libselinux-utils && . /etc/os-release && case "\$PLATFORM_ID" in \
       platform:el*) dnf -y install epel-release && /usr/bin/crb enable;; esac && case "\$PLATFORM_ID" in \
       platform:el10) dnf -y install https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-10.noarch.rpm && dnf -y install ffmpeg;; esac; \
     fi

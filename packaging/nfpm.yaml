@@ -42,6 +42,9 @@ contents:
     dst: /opt/atomiser/docs/DEPLOYMENT.md
   - src: LICENSE
     dst: /opt/atomiser/LICENSE
+  - src: packaging/rpm/atomiser.cil
+    dst: /usr/share/selinux/packages/atomiser.cil
+    packager: rpm
   # Holds secrets such as the SMTP password. systemd reads it as root.
   - src: ${BUILD}/atomiser.env
     dst: /etc/atomiser/atomiser.env
