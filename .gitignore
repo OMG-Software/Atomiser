@@ -9,24 +9,22 @@
 data/
 uploads/
 
-# Debug artifacts (see scripts/make_deploy_zip.py for the same policy).
+# Debug artifacts.
 # Leading * matters: reg_cookies.txt would not match a bare "cookies*.txt".
 *cookies*.txt
 test_video.mp4
 
-# Deploy archives built by scripts/make_deploy_zip.py
-atomiser-deploy-*.zip
+# Build output: `make build` and `make dist`
+/atomiser
+/dist/
 *.zip
 
-# Python
+# Left over in checkouts that predate the Go version
 venv/
 .venv/
 __pycache__/
 *.py[cod]
-*.egg-info/
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
 
 # Editors / OS
 .idea/

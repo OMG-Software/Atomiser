@@ -3,7 +3,7 @@ Description=Atomiser private video hosting app
 After=network.target
 
 [Service]
-# uvicorn never sends sd_notify READY=1, so Type=notify would hang in
+# The app does not send sd_notify READY=1, so Type=notify would hang in
 # "activating" until TimeoutStartSec kills it. exec reports a failed spawn.
 Type=exec
 User=atomiser
@@ -14,18 +14,45 @@ Group=atomiser
 RuntimeDirectory=atomiser
 RuntimeDirectoryMode=0755
 WorkingDirectory=/opt/atomiser
-Environment="PATH=/opt/atomiser/venv/bin:/usr/local/bin:/usr/bin:/bin"
+# Must contain LISTEN_SOCKET=/run/atomiser/atomiser.sock to match nginx.
 EnvironmentFile=/etc/atomiser/atomiser.env
-ExecStart=/opt/atomiser/venv/bin/uvicorn app.main:app --uds /run/atomiser/atomiser.sock --proxy-headers
-ExecReload=/bin/kill -s HUP $MAINPID
+ExecStart=/opt/atomiser/bin/atomiser serve
 Restart=on-failure
 RestartSec=5s
 
-# Hardening
+# On SIGTERM the app finishes open requests (up to 10 seconds), then stops its
+# workers and their ffmpeg children itself. mixed signals only the app; the
+# default mode would also kill ffmpeg, halfway through a job and before the app
+# has started to shut its workers down.
+KillMode=mixed
+TimeoutStopSec=30s
+
+# Hardening. All of it also applies to the ffmpeg and ffprobe child processes.
 NoNewPrivileges=true
+CapabilityBoundingSet=
 PrivateTmp=true
+# Software encoding only: remove this to give ffmpeg a hardware encoder.
+PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
+ProtectProc=invisible
+ProtectClock=true
+ProtectHostname=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# MemoryDenyWriteExecute is left out on purpose: ffmpeg generates code at run
+# time for some scaling paths. UMask stays at its default of 0022 because nginx,
+# a different user, has to read the finished videos.
 ReadWritePaths=/opt/atomiser/data /opt/atomiser/uploads
 
 [Install]

@@ -1,0 +1,7 @@
+; What nginx needs on a system with SELinux: a label it may use on the directory of
+; the unix socket, and permission to connect to a service that runs in systemd's
+; default domain. Fedora and RHEL 10 look the directory up as /run, RHEL 9 as
+; /var/run.
+(filecon "/run/atomiser(/.*)?" any (system_u object_r httpd_var_run_t ((s0) (s0))))
+(filecon "/var/run/atomiser(/.*)?" any (system_u object_r httpd_var_run_t ((s0) (s0))))
+(allow httpd_t unconfined_service_t (unix_stream_socket (connectto)))

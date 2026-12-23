@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "Run gofmt on:"
+            echo "$files"
+            exit 1
+          fi
+      - name: Vet
+        run: go vet ./...
+      # The standard library is compiled into the binary, so this also tells when
+      # the minimum Go version in go.mod has to be raised.
+      - name: Check for known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      # This ffmpeg encodes with libx264. The transcode job below runs the same
+      # tests with libopenh264, the other encoder that Atomiser can use.
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Test
+        run: go test -race ./...
+      - name: Build
+        run: make build
+
+  transcode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The distribution the deployment guide targets; its ffmpeg has libopenh264.
+    container: registry.fedoraproject.org/fedora:44
+    steps:
+      - name: Install ffmpeg with the OpenH264 encoder
+        run: |
+          dnf install -y --enablerepo=fedora-cisco-openh264 ffmpeg-free openh264 git-core tar gzip
+          # Fail here if the encoder is only a stub, instead of skipping tests.
+          ffmpeg -v error -f lavfi -i testsrc=d=1 -c:v libopenh264 -f null -
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test ./...
+
+  packages:
+    # Not for a push to another branch: its pull request does the same.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build the packages, and older ones to upgrade from
+        run: |
+          OUT=dist/old VERSION=0~1 packaging/build.sh
+          packaging/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: dist/packages/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-to-upgrade-from
+          path: dist/old/
+          if-no-files-found: error
+          retention-days: 1
+
+  install:
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: "docker.io/library/ubuntu:24.04", package: atomiser-ubuntu-amd64.deb}
+          - {image: "docker.io/library/ubuntu:26.04", package: atomiser-ubuntu-amd64.deb}
+          - {image: "docker.io/library/debian:12", package: atomiser-debian-amd64.deb}
+          - {image: "docker.io/library/debian:13", package: atomiser-debian-amd64.deb}
+          - {image: "registry.fedoraproject.org/fedora:44", package: atomiser-fedora-x86_64.rpm}
+          # Stand-ins for RHEL, which needs a subscription.
+          - {image: "docker.io/library/almalinux:9", package: atomiser-rhel-x86_64.rpm}
+          - {image: "docker.io/library/almalinux:10", package: atomiser-rhel-x86_64.rpm}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: dist/packages
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages-to-upgrade-from
+          path: dist/old
+      - name: Install, upgrade and remove the package
+        env:
+          IMAGE: ${{ matrix.image }}
+          PACKAGE: ${{ matrix.package }}
+        run: sudo packaging/test.sh "$IMAGE" "dist/old/$PACKAGE" "dist/packages/$PACKAGE"
+
+  # The rolling release: every push to main that passes everything above moves the
+  # tag "latest" and replaces the packages of the release with that name.
+  latest:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, transcode, packages, install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: latest-release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/publish-latest.sh packages

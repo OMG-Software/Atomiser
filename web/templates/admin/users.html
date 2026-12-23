@@ -1,0 +1,83 @@
+{{define "title"}}Users — {{.SiteTitle}}{{end}}
+{{define "content"}}
+<div class="section-head">
+  <h1>Users</h1>
+  <div class="meta">{{len .Users}} account{{if ne (len .Users) 1}}s{{end}}</div>
+</div>
+
+{{with .Query.Get "logged_out"}}
+  <div class="alert alert-success">
+    Revoked {{.}} session(s). That user will have to sign in again.
+  </div>
+{{end}}
+
+<div class="table-wrap">
+  <table class="table-compact">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Email</th>
+        <th>Display name</th>
+        <th>Role</th>
+        <th>2FA</th>
+        <th>Sessions</th>
+        <th>Joined</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Users}}
+        <tr>
+          <td>{{.ID}}</td>
+          <td>{{.Email}}</td>
+          <td>{{or .DisplayName "—"}}</td>
+          <td>
+            {{.Role}}
+            {{if .IsBootstrap}}<span class="badge badge-info" title="Bootstrap account — role cannot be changed">bootstrap</span>{{end}}
+          </td>
+          <td>{{if .TOTPEnabled}}✓{{else}}—{{end}}</td>
+          <td>
+            {{if .Sessions}}
+              {{.Sessions}}
+            {{else}}
+              <span class="meta">—</span>
+            {{end}}
+          </td>
+          <td title="{{.CreatedAt.Format "2006-01-02 15:04:05"}} UTC">{{timeago .CreatedAt}}</td>
+          <td>
+            {{if and $.User.IsConfigurator (ne .Role "configurator") (not .IsBootstrap)}}
+              <form method="POST" action="/admin/users/{{.ID}}/role" class="inline-form">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <select name="role">
+                  <option value="member" {{if eq .Role "member"}}selected{{end}}>Member</option>
+                  <option value="admin" {{if eq .Role "admin"}}selected{{end}}>Admin</option>
+                </select>
+                <button type="submit" class="btn btn-small">Update</button>
+              </form>
+            {{end}}
+            {{if .Sessions}}
+              <form method="POST" action="/admin/users/{{.ID}}/logout" style="display:inline;"
+                    data-confirm="Sign this user out of every device? They will need to log in again.">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button type="submit" class="btn btn-secondary btn-small">Sign out</button>
+              </form>
+            {{end}}
+            {{if and (ne .ID $.User.ID) (not .IsBootstrap)}}
+              <form method="POST" action="/admin/users/{{.ID}}/reset-password" style="display:inline;"
+                    data-confirm="Reset this user's password to a new random one? The new password will be shown once.">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button type="submit" class="btn btn-secondary btn-small">Reset password</button>
+              </form>
+              <form method="POST" action="/admin/users/{{.ID}}/delete" style="display:inline;"
+                    data-confirm="Delete this user, all their videos and every file those videos own? This cannot be undone.">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button type="submit" class="btn btn-danger btn-small">Delete</button>
+              </form>
+            {{end}}
+          </td>
+        </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

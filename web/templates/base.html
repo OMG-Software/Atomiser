@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#151515">
+  <meta name="csrf-token" content="{{.CSRF}}">
+  <title>{{block "title" .}}{{.SiteTitle}}{{end}}</title>
+  <link rel="icon" href="{{asset "img/icon.ico"}}" sizes="32x32">
+  <link rel="icon" href="{{asset "img/compact.svg"}}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="{{asset "img/square-1024.png"}}">
+  <link rel="manifest" href="{{asset "manifest.json"}}">
+  <link rel="stylesheet" href="{{asset "css/atomiser.css"}}">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <nav class="navbar" aria-label="Main">
+    <div class="nav-brand">
+      <a href="/">
+        <img class="brand-mark" src="{{asset "img/compact.svg"}}" alt="" width="36" height="36">
+        <span>{{.SiteTitle}}</span>
+      </a>
+    </div>
+    <div class="nav-links">
+      {{if .User}}
+        <a href="/">Feed</a>
+        <a href="/profile" class="nav-account">My profile</a>
+        {{if .User.IsAdmin}}<a href="/admin/">Admin</a>{{end}}
+        <a href="/auth/logout">Sign out</a>
+        <a href="/upload" class="nav-cta">+ Upload</a>
+      {{else}}
+        <a href="/auth/login">Sign in</a>
+        <a href="/auth/login" class="nav-cta">Get started</a>
+      {{end}}
+    </div>
+  </nav>
+
+  <main class="container" id="main" tabindex="-1">
+    {{if .Query.Get "success"}}<div class="alert alert-success" role="status">Saved successfully.</div>{{end}}
+    {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
+    {{block "content" .}}{{end}}
+  </main>
+
+  <footer class="footer">
+    <small>{{.SiteTitle}} — private community video hosting</small>
+    {{/* noreferrer: do not tell another site where this private one lives. */}}
+    <a href="https://omg-software.org" rel="noreferrer">
+      <img src="{{asset "img/omg-software-horizontal-orange.svg"}}" alt="OMG Software" width="224" height="72" loading="lazy">
+    </a>
+  </footer>
+  <script src="{{asset "js/confirm.js"}}"></script>
+  {{block "scripts" .}}{{end}}
+</body>
+</html>

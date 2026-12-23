@@ -1,0 +1,157 @@
+{{define "title"}}{{.Profile.Name}} — {{.SiteTitle}}{{end}}
+{{define "content"}}
+<div class="card">
+  <div class="profile-header">
+    <span class="avatar avatar-xl" style="background: {{avatarColor .Profile.Name}}">{{initials .Profile.Name}}</span>
+    <div>
+      <h1>{{.Profile.Name}}</h1>
+      <div class="meta">Member since {{timeago .Profile.CreatedAt}}</div>
+    </div>
+  </div>
+
+  {{if .Own}}
+    <details style="margin-top:1.25rem;">
+      <summary class="btn btn-secondary btn-small" style="cursor:pointer; display:inline-flex; width:auto;">Edit profile</summary>
+      <form method="POST" action="/profile" class="edit-form" style="max-width:480px;">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <label for="display_name">Display name</label>
+        <input type="text" id="display_name" name="display_name" value="{{.User.DisplayName}}" required maxlength="80">
+
+        {{if .MailEnabled}}
+          <label style="margin-top:1.25rem;">Email notifications</label>
+          <label class="checkbox-row" for="notify_new_videos">
+            <input type="checkbox" id="notify_new_videos" name="notify_new_videos" value="1"
+                   {{if .NotifyNewVideos}}checked{{end}}>
+            <span>Email me when someone posts a new video</span>
+          </label>
+          <p class="field-hint">
+            Every notification also carries an unsubscribe link, so you can turn these off
+            straight from your inbox.
+          </p>
+        {{else}}
+          <p class="field-hint" style="margin-top:1.25rem;">
+            This site is not configured to send email, so there are no notification settings.
+          </p>
+        {{end}}
+
+        <div style="margin-top:1rem;">
+          <button type="submit" class="btn">Save</button>
+        </div>
+      </form>
+    </details>
+
+    <details style="margin-top:1.25rem;" {{if or .PasswordError (.Query.Get "password_changed")}}open{{end}}>
+      <summary class="btn btn-secondary btn-small" style="cursor:pointer; display:inline-flex; width:auto;">Change password</summary>
+      <form method="POST" action="/profile/password" class="edit-form" style="max-width:480px;">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        {{with .PasswordError}}
+          <div class="alert alert-error">{{.}}</div>
+        {{end}}
+        {{if .Query.Get "password_changed"}}
+          <div class="alert alert-success">Your password has been changed. Any other devices have been signed out.</div>
+        {{end}}
+        <label for="current_password">Current password</label>
+        <input type="password" id="current_password" name="current_password" autocomplete="current-password" required>
+        <label for="new_password" style="margin-top:0.75rem;">New password</label>
+        <input type="password" id="new_password" name="new_password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <label for="confirm_password" style="margin-top:0.75rem;">Confirm new password</label>
+        <input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <p class="meta" style="margin-top:0.5rem;">At least 12 characters, including letters and digits.</p>
+        <div style="margin-top:1rem;">
+          <button type="submit" class="btn">Change password</button>
+        </div>
+      </form>
+    </details>
+
+    {{if .Sessions}}
+      <details style="margin-top:1.25rem;" {{if .Query.Get "sessions_revoked"}}open{{end}}>
+        <summary class="btn btn-secondary btn-small" style="cursor:pointer; display:inline-flex; width:auto;">
+          Active sessions ({{len .Sessions}})
+        </summary>
+        <div class="edit-form" style="max-width:640px;">
+          {{with .Query.Get "sessions_revoked"}}
+            <div class="alert alert-success">Signed out {{.}} other session(s).</div>
+          {{end}}
+          <p class="meta">Every device currently signed in to your account. Revoke anything you do not recognise.</p>
+
+          {{range .Sessions}}
+            <div class="session-row">
+              <div class="session-detail">
+                <strong>{{device .UserAgent}}</strong>
+                {{if eq .ID $.User.SessionID}}<span class="badge badge-success">this device</span>{{end}}
+                <div class="meta">
+                  {{or .IP "unknown IP"}} ·
+                  {{if .LastUsedAt.Valid}}last used {{timeago .LastUsedAt}}{{else}}signed in {{timeago .CreatedAt}}{{end}} ·
+                  expires {{.ExpiresAt.Format "2 Jan 2006"}}
+                </div>
+              </div>
+              <form method="POST" action="/profile/sessions/{{.ID}}/revoke"
+                    data-confirm="{{if eq .ID $.User.SessionID}}Sign out of this device now?{{else}}Sign out this session?{{end}}">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button type="submit" class="btn btn-danger btn-small">
+                  {{if eq .ID $.User.SessionID}}Sign out{{else}}Revoke{{end}}
+                </button>
+              </form>
+            </div>
+          {{end}}
+
+          {{if gt (len .Sessions) 1}}
+            <form method="POST" action="/profile/sessions/revoke-others" style="margin-top:1rem;"
+                  data-confirm="Sign out every other device?">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button type="submit" class="btn btn-secondary btn-small">Sign out all other devices</button>
+            </form>
+          {{end}}
+        </div>
+      </details>
+    {{end}}
+
+    <p class="meta" style="margin-top:1.25rem;">
+      <a href="/auth/totp/setup">Set up two-factor authentication</a> · <a href="/auth/passkeys">Manage passkeys</a>
+    </p>
+  {{end}}
+</div>
+
+<div class="section-head" style="margin-top:1.75rem;">
+  <h2>Videos</h2>
+</div>
+{{if .Videos}}
+  <div class="grid">
+    {{range .Videos}}
+      <article class="card video-card">
+        <a href="/videos/{{.UUID}}" aria-label="{{.Title}}">
+          <div class="thumb-wrap">
+            {{if .HasThumbnail}}
+              <img src="/thumb/{{.UUID}}" alt="{{.Title}}" loading="lazy">
+            {{else}}
+              <div class="thumb-placeholder" aria-hidden="true"></div>
+            {{end}}
+            <span class="play-icon" aria-hidden="true"><span><svg viewBox="0 0 24 24"><path d="M9 7v10l8-5-8-5Z"/></svg></span></span>
+            {{if .Duration}}<span class="duration-badge">{{duration .Duration}}</span>{{end}}
+          </div>
+        </a>
+        <div class="body">
+          <h3><a href="/videos/{{.UUID}}">{{.Title}}</a></h3>
+          <div class="meta" style="margin-top:0.35rem;">
+            {{timeago .CreatedAt}}
+            {{if eq .Visibility "private"}} · <span class="chip" style="padding:0.1rem 0.5rem;">Private</span>{{end}}
+            {{if ne .Status "ready"}} · {{.Status}}{{end}}
+          </div>
+          {{if $.Own}}
+            <form method="POST" action="/videos/{{.UUID}}/delete" style="margin-top:0.6rem;"
+                  data-confirm="Delete this video permanently? The original, every quality version and the thumbnail will be removed.">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button type="submit" class="btn btn-danger btn-small">Delete</button>
+            </form>
+          {{end}}
+        </div>
+      </article>
+    {{end}}
+  </div>
+{{else}}
+  <div class="empty-state">
+    <h2>No videos yet</h2>
+    <p>This user hasn't uploaded anything yet.</p>
+  </div>
+{{end}}
+{{end}}

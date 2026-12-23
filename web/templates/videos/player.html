@@ -1,0 +1,132 @@
+{{define "title"}}{{.Video.Title}} — {{.SiteTitle}}{{end}}
+{{define "content"}}
+{{$uuid := .Video.UUID}}
+{{if .Renditions}}
+  {{$best := index .Renditions 0}}
+  <div class="player-shell">
+    {{/* One src, not several <source> elements: a browser plays the first
+         source it supports, and since every rendition is video/mp4 that always
+         meant 720p. The quality selector switches src explicitly. */}}
+    <video id="video-player"
+           class="video-player"
+           controls
+           preload="metadata"
+           src="/stream/{{$uuid}}/{{$best.Filename}}"
+           data-initial-label="{{$best.Label}}"
+           {{if .Video.HasThumbnail}}poster="/thumb/{{$uuid}}"{{end}}>
+      Your browser does not support the video tag.
+    </video>
+  </div>
+
+  {{if gt (len .Renditions) 1}}
+    <div class="player-quality">
+      <label for="quality-select">Quality</label>
+      <select id="quality-select">
+        {{range $i, $r := .Renditions}}
+          <option value="/stream/{{$uuid}}/{{$r.Filename}}" data-label="{{$r.Label}}"{{if eq $i 0}} selected{{end}}>
+            {{$r.Label}}{{if $r.Size}} · {{fileSize $r.Size}}{{end}}
+          </option>
+        {{end}}
+      </select>
+      <span class="meta" id="quality-note"></span>
+    </div>
+  {{end}}
+
+{{else if or (eq .Status "failed") (eq .Status "ready")}}
+  {{/* "ready" with nothing to play is damage; polling would reload forever. */}}
+  <div class="empty-state">
+    <h2>This video could not be processed</h2>
+    <p>Transcoding failed{{with .Progress.Attempts}} after {{.}} attempt{{if ne . 1}}s{{end}}{{end}}.
+       {{if .IsOwner}}Try uploading the file again, or ask an admin to retry it.{{else}}An admin can retry it from the admin panel.{{end}}</p>
+    {{if .IsAdmin}}
+      {{with .Progress.LastError}}
+        <p class="meta" style="margin-top:1rem; word-break:break-word;"><code>{{.}}</code></p>
+      {{end}}
+      <form method="POST" action="/admin/videos/{{$uuid}}/retry" style="margin-top:1rem;">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="btn">Retry processing</button>
+      </form>
+    {{end}}
+  </div>
+
+{{else}}
+  {{/* Still transcoding: player.js polls and reloads once the video is ready. */}}
+  <div class="processing-panel" id="processing-panel" data-video-uuid="{{$uuid}}">
+    {{if .Video.HasThumbnail}}
+      <img class="processing-poster" src="/thumb/{{$uuid}}" alt="">
+    {{end}}
+    <div class="processing-body">
+      <h2>Processing your video…</h2>
+      <p class="meta" id="processing-message">
+        We're preparing the quality options. This usually takes a few minutes for a longer video —
+        you can safely leave this page and come back.
+      </p>
+      <div class="upload-progress" style="margin-top:1rem;">
+        <div class="upload-progress-track">
+          <div class="upload-progress-bar{{if not .Progress.Total}} indeterminate{{end}}"
+               id="processing-bar"
+               style="width: {{.Progress.Percent}}%"></div>
+        </div>
+        <div class="upload-progress-meta">
+          <span id="processing-status">
+            {{if .Progress.Total}}{{.Progress.Ready}} of {{.Progress.Total}} quality levels ready{{else}}Queued{{end}}
+          </span>
+          <span id="processing-percent">{{if .Progress.Total}}{{.Progress.Percent}}%{{end}}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+{{end}}
+
+<div class="player-info">
+  <h1>{{.Video.Title}}</h1>
+  <div class="player-meta">
+    <a class="uploader" href="/u/{{.Video.OwnerID}}">
+      <span class="avatar avatar-sm" style="background: {{avatarColor .Video.OwnerName}}">{{initials .Video.OwnerName}}</span>
+      {{.Video.OwnerName}}
+    </a>
+    <span>·</span>
+    <span>{{timeago .Video.CreatedAt}}</span>
+    {{with duration .Video.Duration}}<span>·</span><span>{{.}}</span>{{end}}
+    <span class="chips">
+      {{if eq .Visibility "private"}}<span class="chip">Private</span>{{else}}<span class="chip">Public</span>{{end}}
+    </span>
+  </div>
+
+  {{with .Description}}
+    <div class="player-description">{{.}}</div>
+  {{end}}
+
+  {{if or .IsOwner .IsAdmin}}
+    <div class="player-actions">
+      <details style="width:100%;">
+        <summary class="btn btn-secondary btn-small" style="cursor:pointer; display:inline-flex; width:auto;">Edit details</summary>
+        <form method="POST" action="/videos/{{$uuid}}/edit" class="edit-form" style="max-width:560px;">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <label for="title">Title</label>
+          <input type="text" id="title" name="title" value="{{.Video.Title}}" required maxlength="200">
+
+          <label for="description">Description</label>
+          <textarea id="description" name="description" maxlength="5000" rows="4">{{.Description}}</textarea>
+
+          <label for="visibility">Visibility</label>
+          <select id="visibility" name="visibility">
+            <option value="site"{{if eq .Visibility "site"}} selected{{end}}>Visible to everyone on the site</option>
+            <option value="private"{{if eq .Visibility "private"}} selected{{end}}>Only me and admins</option>
+          </select>
+
+          <button type="submit" class="btn" style="margin-top:1.25rem;">Save changes</button>
+        </form>
+      </details>
+
+      <form method="POST"
+            action="/videos/{{$uuid}}/delete"
+            data-confirm="Delete this video permanently? The original, every quality version and the thumbnail will be removed.">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="btn btn-danger btn-small">Delete video</button>
+      </form>
+    </div>
+  {{end}}
+</div>
+{{end}}
+{{define "scripts"}}<script src="{{asset "js/player.js"}}"></script>{{end}}

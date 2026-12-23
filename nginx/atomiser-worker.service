@@ -1,0 +1,51 @@
+# Optional: runs the transcode and email workers outside the web service.
+# The web service must then have RUN_TRANSCODE_WORKER=false and
+# RUN_EMAIL_WORKER=false. See "Separate worker process" in docs/DEPLOYMENT.md.
+[Unit]
+Description=Atomiser transcode and email workers
+After=network.target
+
+[Service]
+Type=exec
+User=atomiser
+Group=atomiser
+WorkingDirectory=/opt/atomiser
+# The second file is read last and wins. It sets RUN_TRANSCODE_WORKER and
+# RUN_EMAIL_WORKER to true for this process only; Environment= could not, as it
+# loses to EnvironmentFile=.
+EnvironmentFile=/etc/atomiser/atomiser.env
+EnvironmentFile=/etc/atomiser/worker.env
+ExecStart=/opt/atomiser/bin/atomiser worker
+Restart=on-failure
+RestartSec=5s
+
+# Signal only the app, which stops its own ffmpeg children. See atomiser.service.
+KillMode=mixed
+TimeoutStopSec=30s
+
+# Hardening: keep in step with atomiser.service, which explains the choices.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectProc=invisible
+ProtectClock=true
+ProtectHostname=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadWritePaths=/opt/atomiser/data /opt/atomiser/uploads
+
+[Install]
+WantedBy=multi-user.target

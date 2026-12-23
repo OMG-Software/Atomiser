@@ -1,0 +1,29 @@
+#!/bin/sh
+# What debhelper generates for a service: enabled and started when installed, and
+# restarted by an upgrade, unless the administrator has disabled it.
+set -e
+[ "$1" = configure ] || exit 0
+
+deb-systemd-helper unmask atomiser.service >/dev/null || true
+if deb-systemd-helper --quiet was-enabled atomiser.service; then
+	deb-systemd-helper enable atomiser.service >/dev/null || true
+else
+	deb-systemd-helper update-state atomiser.service >/dev/null || true
+fi
+if [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload >/dev/null || true
+	deb-systemd-invoke restart atomiser.service >/dev/null || true
+	systemctl try-restart atomiser-worker.service >/dev/null 2>&1 || true
+fi
+
+if [ -z "$2" ]; then
+	cat <<'TEXT'
+
+Atomiser is installed. To put it online:
+  1. Set WEBAUTHN_RP_ID and SITE_URL in /etc/atomiser/atomiser.env, then run
+     systemctl restart atomiser
+  2. Create the first account and set up nginx, as described in
+     /opt/atomiser/docs/DEPLOYMENT.md from section 4 on.
+
+TEXT
+fi

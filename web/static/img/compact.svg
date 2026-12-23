@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Atomiser icon</title>
+  <rect fill="#151515" x="3" y="3" width="122" height="122" rx="26"/>
+  <path fill="#FF761F" fill-rule="evenodd" transform="translate(15.000000 15.000000) scale(1.531250000)" d="M64 32A32 32 0 1 1 0 32A32 32 0 1 1 64 32Z M23 15Q21 14 21 17V47Q21 50 24 49L48 34Q51 32 48 30L24 15Q23 15 23 15Z"/>
+</svg>
