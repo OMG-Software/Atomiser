@@ -61,7 +61,7 @@ func TestSecurityHeadersAndCookies(t *testing.T) {
 		}
 	}
 	for _, c := range resp.Cookies() {
-		if c.Name == web.CSRFCookie && (!c.Secure || c.SameSite != http.SameSiteLaxMode) {
+		if c.Name == web.CSRFCookie && (!c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode) {
 			t.Errorf("csrf cookie = %+v", c)
 		}
 	}

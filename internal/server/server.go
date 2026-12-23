@@ -85,9 +85,10 @@ func withoutSlash(mux *http.ServeMux, r *http.Request) string {
 	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || path == "" || path == r.URL.Path {
 		return ""
 	}
-	page := &http.Request{Method: r.Method, Host: r.Host, URL: &url.URL{Path: path}}
+	page := r.Clone(r.Context())
+	page.URL.Path, page.URL.RawPath = path, ""
 	if _, pattern := mux.Handler(page); strings.HasSuffix(pattern, "/") {
 		return ""
 	}
-	return (&url.URL{Path: path, RawQuery: r.URL.RawQuery}).String()
+	return web.SafeNext((&url.URL{Path: path, RawQuery: r.URL.RawQuery}).String())
 }

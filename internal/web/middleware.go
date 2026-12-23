@@ -40,10 +40,8 @@ func (e *Env) csrfCookie(next http.Handler) http.Handler {
 		}
 		if token == "" {
 			token = security.Token(24)
-			http.SetCookie(w, &http.Cookie{
-				Name: CSRFCookie, Value: token, Path: "/",
-				Secure: e.Cfg.Production, SameSite: http.SameSiteLaxMode,
-			})
+			// Scripts take the token from the page's form, not from the cookie.
+			http.SetCookie(w, e.cookie(CSRFCookie, token, 0))
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), csrfKey, token)))
 	})

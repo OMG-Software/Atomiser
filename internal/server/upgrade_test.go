@@ -189,7 +189,8 @@ func TestTrailingSlash(t *testing.T) {
 	c := h.LoginAs(h.CreateUser("c@example.com", "configurator"))
 	for path, want := range map[string]string{
 		"/profile/": "/profile", "/admin/users/": "/admin/users", "/auth/login/?next=/x": "/auth/login?next=/x",
-		"/nowhere/": "", "/%5Cevil.example/": "",
+		"/auth/login/?next=//evil.example": "/",
+		"/nowhere/":                        "", "/%5Cevil.example/": "",
 	} {
 		resp := c.Get(path)
 		if got := resp.Header.Get("Location"); got != want || (want == "") != (resp.StatusCode == http.StatusNotFound) {

@@ -488,10 +488,15 @@ func TestDecoysSurviveRestartWithSecretKey(t *testing.T) {
 			Want(t, http.StatusOK).JSON(t, &body)
 		return body.Options.PublicKey.AllowCredentials[0].ID
 	}
-	if decoy("a") != decoy("a") {
+	// Each call starts the site anew.
+	first, restarted, otherKey := decoy("a"), decoy("a"), decoy("b")
+	if first != restarted {
 		t.Error("decoy changed although SECRET_KEY did not")
 	}
-	if decoy("a") == decoy("b") || decoy("") == decoy("") {
+	if first == otherKey {
 		t.Error("decoy does not depend on the key")
+	}
+	if noKey, noKeyRestarted := decoy(""), decoy(""); noKey == noKeyRestarted {
+		t.Error("without a key the decoy can be computed by anyone")
 	}
 }
