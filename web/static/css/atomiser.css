@@ -51,13 +51,11 @@ body {
 :focus-visible { outline: 3px solid var(--omg-white); outline-offset: 2px; }
 main:focus { outline: none; }
 
-a {
-  color: var(--omg-orange);
-  text-underline-offset: 0.2em;
-  text-decoration-thickness: 1px;
-  transition: color var(--transition);
-}
-a:hover { color: var(--orange-hover); text-decoration-thickness: 2px; }
+/* Never underlined. In running text the weight marks a link as well, because
+   the orange alone is only 2.4:1 against the text around it. */
+a { color: var(--omg-orange); text-decoration: none; transition: color var(--transition); }
+a:hover { color: var(--orange-hover); }
+p a { font-weight: 600; }
 
 h1, h2, h3 { margin-top: 0; color: var(--omg-white); line-height: 1.25; }
 h1 { font-size: 1.9rem; font-weight: 650; letter-spacing: -0.01em; }
@@ -104,7 +102,6 @@ code {
   color: var(--omg-white);
   font-size: 1.2rem;
   font-weight: 700;
-  text-decoration: none;
 }
 .nav-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brand-mark { flex: none; }
@@ -116,7 +113,6 @@ code {
   color: var(--muted);
   font-size: 0.92rem;
   font-weight: 600;
-  text-decoration: none;
   transition: color var(--transition), background var(--transition);
 }
 .nav-links a:hover { color: var(--omg-white); background: var(--surface-raised); }
@@ -258,12 +254,12 @@ code {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.video-card h3 a { color: var(--omg-white); text-decoration: none; }
+.video-card h3 a { color: var(--omg-white); }
 .video-card h3 a:hover { color: var(--omg-orange); }
 .video-card h3 a:focus-visible { outline-offset: -3px; }
 .video-card .row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.86rem; }
-.video-card .name { min-width: 0; color: var(--muted); text-decoration: none; }
-.video-card .name:hover { color: var(--omg-white); text-decoration: underline; }
+.video-card .name { min-width: 0; color: var(--muted); }
+.video-card .name:hover { color: var(--omg-white); }
 .video-card .meta { font-size: 0.84rem; }
 
 /* The user's colour is an inline background of any hue. The inset shadow covers
@@ -295,8 +291,8 @@ code {
 .player-info { margin-top: 1.5rem; }
 .player-info h1 { margin-bottom: 0.6rem; font-size: 1.6rem; }
 .player-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; color: var(--muted); font-size: 0.9rem; }
-.uploader { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--omg-white); font-weight: 600; text-decoration: none; }
-.uploader:hover { text-decoration: underline; }
+.uploader { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--omg-white); font-weight: 600; }
+.uploader:hover { color: var(--omg-orange); }
 .chips { margin-left: auto; }
 
 .player-description {
@@ -335,7 +331,6 @@ code {
   font-size: 0.94rem;
   font-weight: 700;
   line-height: 1.4;
-  text-decoration: none;
   cursor: pointer;
   transition: color var(--transition), background var(--transition), border-color var(--transition);
 }
