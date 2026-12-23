@@ -1,0 +1,100 @@
+{{define "title"}}Audit log — {{.SiteTitle}}{{end}}
+{{define "content"}}
+<div class="section-head">
+  <h1>Audit log</h1>
+  <div class="meta">{{.Total}} entr{{if eq .Total 1}}y{{else}}ies{{end}}{{if .Filter.Active}} matching{{end}}</div>
+</div>
+
+<form method="GET" action="/admin/audit" class="filter-bar">
+  <div class="field">
+    <label for="action">Action</label>
+    <select id="action" name="action">
+      <option value="">All actions</option>
+      {{range .Actions}}
+        <option value="{{.}}" {{if eq $.Filter.Action .}}selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="user_id">User ID</label>
+    <input type="number" id="user_id" name="user_id" min="1" value="{{with .Filter.UserID}}{{.}}{{end}}" placeholder="Any">
+  </div>
+  <div class="field">
+    <label for="since">From</label>
+    <input type="date" id="since" name="since" value="{{.Filter.Since}}">
+  </div>
+  <div class="field">
+    <label for="until">To</label>
+    <input type="date" id="until" name="until" value="{{.Filter.Until}}">
+  </div>
+  <button type="submit" class="btn btn-small">Filter</button>
+  <a class="btn btn-secondary btn-small" href="/admin/audit">Reset</a>
+</form>
+
+{{if .Entries}}
+  <div class="table-wrap">
+    <table class="table-compact">
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>Action</th>
+          <th>User</th>
+          <th>Target</th>
+          <th>IP</th>
+          <th>User agent</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Entries}}
+          <tr>
+            <td title="{{.CreatedAt.Format "2006-01-02 15:04:05"}} UTC">{{timeago .CreatedAt}}</td>
+            <td>
+              {{if eq .Action "login_failed" "user_deleted" "video_deleted" "sessions_revoked"}}
+                <span class="badge badge-danger">{{.Action}}</span>
+              {{else if eq .Action "login" "login_passkey" "registered"}}
+                <span class="badge badge-success">{{.Action}}</span>
+              {{else}}
+                <span class="badge badge-info">{{.Action}}</span>
+              {{end}}
+            </td>
+            <td>
+              {{if .UserID}}
+                <a href="/u/{{.UserID}}">{{.UserEmail}}</a>
+              {{else}}
+                <span class="meta">—</span>
+              {{end}}
+            </td>
+            <td>
+              {{if .TargetType}}
+                <span class="meta">{{.TargetType}}</span>
+                {{if eq .TargetType "video"}}
+                  <a href="/videos/{{.TargetID}}"><code>{{printf "%.8s" .TargetID}}</code></a>
+                {{else}}
+                  <code>{{.TargetID}}</code>
+                {{end}}
+              {{else}}
+                <span class="meta">—</span>
+              {{end}}
+            </td>
+            <td><code>{{or .IP "—"}}</code></td>
+            <td style="max-width:260px;">
+              <span class="meta" title="{{.UserAgent}}">{{$short := printf "%.60s" .UserAgent}}{{or $short "—"}}{{if ne $short .UserAgent}}…{{end}}</span>
+            </td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="pager">
+    {{if gt .Page 1}}<a href="/admin/audit?action={{.Filter.Action}}&amp;user_id={{with .Filter.UserID}}{{.}}{{end}}&amp;since={{.Filter.Since}}&amp;until={{.Filter.Until}}&amp;page={{add .Page -1}}">← Newer</a>{{end}}
+    <span>Page {{.Page}} of {{.Pages}}</span>
+    {{if lt .Page .Pages}}<a href="/admin/audit?action={{.Filter.Action}}&amp;user_id={{with .Filter.UserID}}{{.}}{{end}}&amp;since={{.Filter.Since}}&amp;until={{.Filter.Until}}&amp;page={{add .Page 1}}">Older →</a>{{end}}
+  </div>
+{{else}}
+  <div class="empty-state">
+    <h2>Nothing to show</h2>
+    <p>No audit entries match these filters.</p>
+  </div>
+{{end}}
+{{end}}

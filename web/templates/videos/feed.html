@@ -1,0 +1,50 @@
+{{define "content"}}
+<div class="section-head">
+  <h1>Latest videos</h1>
+  <div class="meta">{{len .Videos}} on this page</div>
+</div>
+
+{{if .Videos}}
+  <div class="grid">
+    {{range .Videos}}
+      <article class="card video-card">
+        <a href="/videos/{{.UUID}}" aria-label="{{.Title}}">
+          <div class="thumb-wrap">
+            {{if .HasThumbnail}}
+              <img src="/thumb/{{.UUID}}" alt="{{.Title}}" loading="lazy">
+            {{else}}
+              <div class="thumb-placeholder" aria-hidden="true"></div>
+            {{end}}
+            <span class="play-icon" aria-hidden="true"><span><svg viewBox="0 0 24 24"><path d="M9 7v10l8-5-8-5Z"/></svg></span></span>
+            {{with duration .Duration}}<span class="duration-badge">{{.}}</span>{{end}}
+          </div>
+        </a>
+        <div class="body">
+          <h3><a href="/videos/{{.UUID}}">{{.Title}}</a></h3>
+          <div class="row">
+            <span class="avatar avatar-sm" style="background: {{avatarColor .OwnerName}}">{{initials .OwnerName}}</span>
+            <a class="name" href="/u/{{.OwnerID}}">{{.OwnerName}}</a>
+          </div>
+          <div class="meta" style="margin-top:0.35rem;">{{timeago .CreatedAt}}</div>
+        </div>
+      </article>
+    {{end}}
+  </div>
+{{else if gt .Page 1}}
+  <div class="empty-state">
+    <h2>No more videos</h2>
+  </div>
+{{else}}
+  <div class="empty-state">
+    <h2>No videos yet</h2>
+    <p>Be the first to share something with the community.</p>
+    <p style="margin-top:1rem;"><a class="btn" href="/upload">Upload a video</a></p>
+  </div>
+{{end}}
+{{if or (gt .Page 1) .HasNext}}
+  <div class="meta" style="margin-top: 1.5rem; display:flex; gap:1rem;">
+    {{if gt .Page 1}}<a href="/?page={{add .Page -1}}">← Previous</a>{{end}}
+    {{if .HasNext}}<a href="/?page={{add .Page 1}}">Next →</a>{{end}}
+  </div>
+{{end}}
+{{end}}

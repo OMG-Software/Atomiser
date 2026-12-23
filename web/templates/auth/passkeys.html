@@ -1,0 +1,31 @@
+{{define "title"}}Passkeys — {{.SiteTitle}}{{end}}
+{{define "content"}}
+<div class="card" style="max-width: 600px; margin: 2rem auto;">
+  <h1>Passkeys</h1>
+
+  {{if .Credentials}}
+    <ul>
+      {{range .Credentials}}
+        <li class="meta">
+          Registered credential #{{.ID}} — {{or .Transports "internal"}}
+          <form method="POST" action="/auth/passkeys/{{.ID}}/delete" style="display:inline;"
+                data-confirm="Remove this passkey? You will no longer be able to sign in with it.">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button type="submit" class="btn btn-danger btn-small">Remove</button>
+          </form>
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <p class="meta">No passkeys registered yet.</p>
+  {{end}}
+
+  <form id="passkey-register-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="btn">Register a new passkey</button>
+  </form>
+  <p id="passkey-msg" class="meta" role="status"></p>
+</div>
+{{end}}
+
+{{define "scripts"}}<script src="{{asset "js/passkeys.js"}}"></script>{{end}}

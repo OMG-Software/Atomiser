@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "Run gofmt on:"
+            echo "$files"
+            exit 1
+          fi
+      - name: Vet
+        run: go vet ./...
+      # Debian and Ubuntu build ffmpeg without libopenh264, the encoder Atomiser
+      # uses, so tests that really transcode skip themselves here. The transcode
+      # job below runs them.
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Test
+        run: go test -race ./...
+      - name: Build
+        run: make build
+
+  transcode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The distribution the deployment guide targets; its ffmpeg has libopenh264.
+    container: registry.fedoraproject.org/fedora:44
+    steps:
+      - name: Install ffmpeg with the OpenH264 encoder
+        run: |
+          dnf install -y --enablerepo=fedora-cisco-openh264 ffmpeg-free openh264 git-core tar gzip
+          # Fail here if the encoder is only a stub, instead of skipping tests.
+          ffmpeg -v error -f lavfi -i testsrc=d=1 -c:v libopenh264 -f null -
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test ./...

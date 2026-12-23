@@ -1,6 +1,10 @@
+<p align="center">
+  <img src="web/static/img/icon-256.png" alt="Atomiser" width="128" height="128">
+</p>
+
 # Atomiser
 
-A small, invite-only community video-hosting web application built with Python and FastAPI.
+A small, invite-only community video-hosting web application, written in Go and deployed as a single binary.
 The default page title is **Atomiser Site** and is editable in the admin settings UI.
 
 ## Features
@@ -11,36 +15,58 @@ The default page title is **Atomiser Site** and is editable in the admin setting
 - **Brute-force protection** — in-app sliding-window throttling and account lockout on the auth endpoints, independent of the nginx rate-limit zones.
 - **Session management** — users see every device signed in to their account and can revoke any of them; admins can sign a user out everywhere.
 - **Protected video hosting** — only authenticated users can upload or view content.
+- **Large uploads** — the browser sends big files in chunks, so they fit through a CDN's request size limit.
 - **Transcoding with a durable queue** — uploads are transcoded into 720p, 480p, and 360p MP4s with a poster thumbnail. Jobs live in the database, so a restart mid-transcode resumes instead of stranding the video, and failures retry.
 - **Quality selection** — the player offers every rendition and remembers the viewer's choice, preserving playback position when switching.
 - **Live processing feedback** — a video still transcoding shows progress and swaps in the player automatically when it is ready.
-- **Secure streaming** — videos are served through the app with nginx X-Accel-Redirect so the file system is never exposed directly.
+- **Secure streaming** — the app checks permission and nginx serves the file through X-Accel-Redirect, so the file system is never exposed directly.
 - **Activity feed** — default landing page shows the latest site-visible videos.
 - **User profiles** — each profile lists videos posted by that user; owners can edit, re-scope, or delete their own videos.
 - **Admin dashboard** — storage use per user, videos by status, recent registrations, and one-click retry of failed transcodes.
 - **Audit log viewer** — filter the recorded activity trail by action, user, and date range.
-- **Optional email** — with SMTP configured, invites can be emailed, users can reset their own passwords, and members are notified when someone posts a new video. Without it the site behaves exactly as before: copy-paste invite links and admin-driven resets.
+- **Optional email** — with SMTP configured, invites can be emailed, users can reset their own passwords, and members are notified when someone posts a new video. Without it the site uses copy-paste invite links and admin-driven resets.
 - **New-video notifications** — members are emailed when a video goes live, with a one-click unsubscribe link in every message. Delivery runs through a durable queue with retries, so a mail server hiccup does not lose notifications.
+- **One file to deploy** — templates, theme and database migrations are compiled in. The server needs only ffmpeg, and nginx in front.
+
+## Upgrading from the Python version
+
+Earlier releases were written in Python. This version uses the same database and uploads directory in place: a database from any earlier release is upgraded automatically on first start, and accounts, passwords, two-factor codes and signed-in sessions keep working. The environment file, systemd unit and nginx site need small changes. Follow [Upgrading from the Python version](docs/DEPLOYMENT.md#11-upgrading-from-the-python-version), and back up first.
 
 ## Quick start (local)
 
-1. Install Python 3.12+ and ffmpeg.
-2. Clone the repository and create a virtual environment:
+1. Install [Go](https://go.dev/dl/) (the version in `go.mod` or newer) and ffmpeg with the `libopenh264` encoder. Fedora: `sudo dnf install golang ffmpeg-free openh264`. The ffmpeg packages of Debian and Ubuntu lack that encoder; with those, set `TRANSCODE_VIDEOS=false` in the next step and uploads are served as they are.
+2. Clone the repository and create your settings:
    ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   pip install -r requirements.txt
+   git clone https://github.com/OMG-Software/Atomiser.git
+   cd Atomiser
+   cp .env.example .env
    ```
-3. Copy `.env.example` to `.env` and set `SECRET_KEY` to a long random value.
-4. Bootstrap the first Configurator account:
+   The defaults work for local use.
+3. Create the first Configurator account. It prints a one-time password:
    ```bash
-   python scripts/bootstrap.py --email you@example.com --name "Your Name" --password "A Strong Password"
+   go run ./cmd/atomiser bootstrap --email you@example.com --name "Your Name"
    ```
-5. Run the app:
+   To choose the password yourself, set `ATOMISER_BOOTSTRAP_PASSWORD` for that command.
+4. Run the app:
    ```bash
-   uvicorn app.main:app --reload
+   make run
    ```
-6. Open http://127.0.0.1:8000/ and log in.
+5. Open http://localhost:8000/ and log in. Use `localhost` rather than `127.0.0.1` if you want to try passkeys.
+
+## Commands
+
+`make build` produces the `atomiser` binary, which has these commands:
+
+| Command | Purpose |
+|---|---|
+| `atomiser serve` | Run the website with its transcode and email workers. The default. |
+| `atomiser worker` | Run only the workers, as a separate process |
+| `atomiser migrate` | Create or upgrade the database, then exit |
+| `atomiser bootstrap` | Create the first Configurator |
+
+Settings come from environment variables and from `.env` in the working directory. [`.env.example`](.env.example) describes all of them.
+
+For development, `make test` runs the tests with the race detector, `make vet` runs `go vet`, and `make dist` builds a release archive. Tests that transcode need `libopenh264` and are skipped without it. [`AGENTS.md`](AGENTS.md) describes the code and its rules.
 
 ## Roles
 
@@ -52,26 +78,14 @@ The default page title is **Atomiser Site** and is editable in the admin setting
 
 The recommended stack is a Linux VPS/bare-metal server with nginx as a reverse proxy. A detailed, step-by-step guide is in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md); the high-level steps are:
 
-1. Create an unprivileged user and deploy the code to `/opt/atomiser`.
-2. Create `/etc/atomiser/atomiser.env` from `.env.example` and set `ENV=production`, `SECRET_KEY`, paths, etc.
-3. Create the data directories and set permissions (systemd creates the socket directory `/run/atomiser` itself on every start):
-   ```bash
-   sudo mkdir -p /opt/atomiser/data /opt/atomiser/uploads
-   sudo chown -R atomiser:atomiser /opt/atomiser
-   ```
-4. Bootstrap the first Configurator:
-   ```bash
-   sudo -u atomiser venv/bin/python scripts/bootstrap.py --email you@example.com --name "Your Name"
-   ```
-5. Install `nginx/atomiser.service` to `/etc/systemd/system/atomiser.service` and start the service:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now atomiser
-   ```
+1. Run `make dist` and extract the archive to `/opt/atomiser` on the server.
+2. Create an unprivileged user and give it `/opt/atomiser/data` and `/opt/atomiser/uploads`.
+3. Create `/etc/atomiser/atomiser.env` from `.env.example` and set `ENV=production`, `LISTEN_SOCKET`, paths, domain, etc.
+4. Bootstrap the first Configurator.
+5. Install `nginx/atomiser.service` and start the service.
 6. Obtain TLS certificates (e.g. Let's Encrypt with certbot) and install `nginx/atomiser.conf`.
-7. Reload nginx.
 
-See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for TLS setup, backup strategy, troubleshooting, and the full security checklist.
+The guide also covers SELinux, Cloudflare, backups, upgrades, troubleshooting, and a security checklist.
 
 ## Optional email
 
@@ -90,11 +104,10 @@ in your `.env` to additionally enable:
   "unsubscribe" button in mail clients that support RFC 8058). Set
   `NOTIFY_NEW_VIDEOS=false` to disable the feature for the whole site.
 
-Set `SITE_URL` as well. Password reset and invite links prefer it over the
-request's `Host` header, and notifications **require** it: the sending worker
-runs outside any request, so without it there is no hostname to build links
-from and no notification will be sent. The admin dashboard shows a warning if
-this is the case.
+Set `SITE_URL` as well: every emailed link is built from it. The request's
+`Host` header is not used instead, because the client controls it. Without
+`SITE_URL`, password recovery is refused, invites cannot be emailed and no
+notification is sent. The admin dashboard shows a warning if this is the case.
 
 Notifications are delivered through a queue rather than sent inline, so a
 fan-out to a large membership never blocks a transcode, failures retry with a
@@ -107,14 +120,15 @@ setting, and nothing is ever queued.
 
 ## Security notes
 
-- All cookies are `HttpOnly`/`Secure` in production and use `SameSite=Lax`.
-- Forms include CSRF tokens using the double-submit cookie pattern.
+- Cookies are `Secure` in production and use `SameSite=Lax`; the session cookie is `HttpOnly`.
+- Forms include CSRF tokens using the double-submit cookie pattern, and a strict Content Security Policy forbids inline scripts.
 - Uploaded files are inspected with magic-byte detection before being accepted.
-- Video files are stored outside the web root and are only accessible through authenticated app endpoints or nginx internal redirects.
+- Video files are only accessible through authenticated app endpoints, or nginx internal redirects that those endpoints issue.
 - Passwords are hashed with Argon2id.
 - TOTP uses a server-side secret per user; passkey credentials are bound to the origin.
 - Failed sign-ins are throttled per email address and per source IP, and an account locks after repeated failures. An unknown address is throttled identically to a real one, so the response cannot be used to enumerate accounts.
-- Password reset tokens are stored only as hashes, are single-use, and expire.
+- Session, invite and password reset tokens are stored only as hashes. Reset tokens are single-use and expire.
+- SMTP credentials are never sent over an unencrypted network connection.
 
 ## License
 

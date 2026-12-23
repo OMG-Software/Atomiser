@@ -1,0 +1,109 @@
+{{define "title"}}Invites — {{.SiteTitle}}{{end}}
+{{define "content"}}
+<div class="section-head">
+  <h1>Invite links</h1>
+  <div class="meta">{{.Active}} active of {{len .Invites}}</div>
+</div>
+
+{{if .Query.Get "revoked"}}
+  <div class="alert alert-success">Invite revoked. That link can no longer be used to register.</div>
+{{end}}
+
+<div class="card" style="max-width: 560px;">
+  <h2>Generate an invite</h2>
+  <form method="POST" action="/invites/create">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+
+    <label for="expires_hours">Expires in (hours)</label>
+    <input type="number" id="expires_hours" name="expires_hours" value="{{.ExpiresHours}}" min="1" max="168" required>
+
+    <label for="max_uses">Number of uses</label>
+    <input type="number" id="max_uses" name="max_uses" value="1" min="1" max="{{.MaxUses}}" required>
+    <p class="field-hint">One link that several people can redeem — useful for inviting a group at once.</p>
+
+    <label for="note">Note (optional)</label>
+    <input type="text" id="note" name="note" maxlength="200" placeholder="e.g. for Dave from the film club">
+    <p class="field-hint">Only visible to admins. Helps you remember who a link was meant for.</p>
+
+    {{if .MailEnabled}}
+      <label for="send_to">Email it to (optional)</label>
+      <input type="email" id="send_to" name="send_to" placeholder="someone@example.com">
+      <p class="field-hint">Leave blank to just get a link you can share yourself.</p>
+    {{else}}
+      <p class="field-hint" style="margin-top:1rem;">
+        Email delivery is not configured on this server, so you will get a link to share yourself.
+      </p>
+    {{end}}
+
+    <button type="submit" class="btn" style="margin-top:1.25rem;">Generate</button>
+  </form>
+
+  {{with .Emailed}}
+    <div class="alert alert-{{.Class}}" style="margin-top:1rem;">{{.Text}}</div>
+  {{end}}
+
+  {{with .NewURL}}
+    <div class="alert alert-success" style="margin-top: 1rem;">
+      <strong>New invite link</strong> — copy it now, it cannot be shown again:
+      <code style="word-break: break-all; display:block; margin-top:0.5rem;">{{.}}</code>
+    </div>
+  {{end}}
+</div>
+
+<h2>Existing invites</h2>
+{{if .Invites}}
+  <div class="table-wrap">
+    <table class="table-compact">
+      <thead>
+        <tr>
+          <th>Created</th>
+          <th>By</th>
+          <th>Note</th>
+          <th>Status</th>
+          <th>Uses</th>
+          <th>Used by</th>
+          <th>Expires</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Invites}}
+          <tr>
+            <td title="{{.CreatedAt.Format "2006-01-02 15:04:05"}} UTC">{{timeago .CreatedAt}}</td>
+            <td>{{or .Creator "—"}}</td>
+            <td>{{or .Note "—"}}</td>
+            <td>
+              {{if .Active}}
+                <span class="badge badge-success">{{.Status}}</span>
+              {{else if eq .Status "Revoked"}}
+                <span class="badge badge-danger">{{.Status}}</span>
+              {{else}}
+                <span class="badge badge-info">{{.Status}}</span>
+              {{end}}
+            </td>
+            <td>{{.Uses}} / {{.MaxUses}}</td>
+            <td>{{or .UsedBy "—"}}</td>
+            <td>{{.ExpiresAt.Format "2 Jan 2006 15:04"}} UTC</td>
+            <td>
+              {{if .Active}}
+                <form method="POST" action="/invites/{{.ID}}/revoke" style="display:inline;"
+                      data-confirm="Revoke this invite? Anyone holding the link will no longer be able to register.">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  <button type="submit" class="btn btn-danger btn-small">Revoke</button>
+                </form>
+              {{else}}
+                <span class="meta">—</span>
+              {{end}}
+            </td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+{{else}}
+  <div class="empty-state">
+    <h2>No invites yet</h2>
+    <p>Generate one above to bring someone into the site.</p>
+  </div>
+{{end}}
+{{end}}

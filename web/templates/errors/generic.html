@@ -1,0 +1,8 @@
+{{define "title"}}Error — {{.SiteTitle}}{{end}}
+{{define "content"}}
+<div class="card error-card">
+  <h1>{{.Status}} — Error</h1>
+  <p class="meta">{{.Detail}}</p>
+  <p><a class="btn" href="/">Back to feed</a></p>
+</div>
+{{end}}

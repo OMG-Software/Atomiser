@@ -1,0 +1,36 @@
+{{define "title"}}Set a new password — {{.SiteTitle}}{{end}}
+{{define "content"}}
+<div class="card auth-card">
+  <h1>Set a new password</h1>
+
+  {{if not .Valid}}
+    <div class="alert alert-error" style="margin-top:1rem;">
+      This reset link is invalid, has already been used, or has expired.
+    </div>
+    <p class="meta">
+      <a href="/auth/forgot">Request a new link</a> · <a href="/auth/login">Back to sign in</a>
+    </p>
+
+  {{else}}
+    <p class="meta" style="margin-bottom:0.5rem;">Choose a new password for your account.</p>
+
+    <form method="POST" action="/auth/reset">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="token" value="{{.Token}}">
+
+      <label for="password">New password</label>
+      <input type="password" id="password" name="password" required minlength="12" maxlength="128"
+             autocomplete="new-password" autofocus>
+
+      <label for="confirm_password">Confirm new password</label>
+      <input type="password" id="confirm_password" name="confirm_password" required minlength="12" maxlength="128"
+             autocomplete="new-password">
+
+      <p class="field-hint">At least 12 characters, including letters and digits.</p>
+      <p class="field-hint">Setting a new password signs you out of every device.</p>
+
+      <button type="submit" class="btn btn-block" style="margin-top:1.25rem;">Set new password</button>
+    </form>
+  {{end}}
+</div>
+{{end}}
